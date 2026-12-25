@@ -1,0 +1,7 @@
+# Never publish these: keys, records, pictures of invoices, and editor leftovers.
+.env
+.DS_Store
+.claude/settings.local.json
+node_modules/
+records/
+samples/

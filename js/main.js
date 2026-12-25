@@ -1,0 +1,173 @@
+// Starts the app: opens the records, draws the screen the address asks for, and keeps it current.
+
+import * as store from './store.js';
+import * as D from './dates.js';
+import * as M from './model.js';
+import { emptyState } from './ops.js';
+import { h, icon } from './ui/h.js';
+import { home, items } from './ui/home.js';
+import { item } from './ui/item.js';
+import { log, visit } from './ui/log.js';
+import { costs, costYear } from './ui/costs.js';
+import { edit } from './ui/edit.js';
+import { settings, readings } from './ui/settings.js';
+import { odometerSheet, doneSheet, anyOpen } from './ui/sheets.js';
+import { ruleSheet } from './ui/rule.js';
+import { startAutoSync, onStatus, status, settled } from './sync/auto.js';
+
+// On this Mac the app is served by scripts/dev-server.mjs, which can hand it the records kept in a folder.
+const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+/** How long the app must be out of sight before it asks for the odometer again. */
+const ASK_AFTER_MS = 30 * 60 * 1000;
+
+const ROUTES = [
+  [/^\/$/, home, 'home'],
+  [/^\/items$/, items, 'home'],
+  [/^\/item\/([a-z0-9-]+)$/, item, 'home'],
+  [/^\/log$/, log, 'log'],
+  [/^\/visit\/([a-z0-9]+)$/, visit, 'log'],
+  [/^\/costs$/, costs, 'costs'],
+  [/^\/costs\/(\d{4})$/, costYear, 'costs'],
+  [/^\/add$/, edit, 'add', true],
+  [/^\/edit\/([a-z0-9]+)$/, edit, 'log', true],
+  [/^\/settings$/, settings, 'home'],
+  [/^\/readings$/, readings, 'home'],
+];
+
+function route() {
+  const path = location.hash.replace(/^#/, '') || '/';
+  for (const [re, screen, tab, form] of ROUTES) {
+    const m = re.exec(path);
+    if (m) return { path, screen, tab, form: !!form, args: m.slice(1) };
+  }
+  return { path: '/', screen: home, tab: 'home', form: false, args: [] };
+}
+
+const view = h('main', { id: 'view' });
+const tab = (name, href, label) => h('a', { class: 'tab', href, 'data-tab': name }, icon(name), label);
+const tabs = h('nav', { class: 'tabs', 'aria-label': 'Sections' },
+  h('div', { class: 'brand' }, 'Car'),
+  tab('home', '#/', 'Home'), tab('log', '#/log', 'Log'), tab('costs', '#/costs', 'Costs'),
+  h('a', { class: 'tab-add', href: '#/add', 'data-tab': 'add', 'aria-label': 'Add a visit' }, icon('plus'), h('span', null, 'Add a visit')));
+
+let toastTimer = 0;
+/** A short note at the bottom of the screen. `action` is { label, run } for a note with a button. */
+function toast(text, action) {
+  document.querySelector('.toast')?.remove();
+  clearTimeout(toastTimer);
+  const el = h('div', { class: 'toast', role: 'status' }, text,
+    action ? h('button', { type: 'button', onclick: () => { el.remove(); action.run(); } }, action.label) : null);
+  document.body.append(el);
+  toastTimer = setTimeout(() => el.remove(), action ? 20000 : 3600);
+}
+
+/**
+ * Keeps a copy of the app on the device so it opens with no signal. Only for the published app: on
+ * this computer's test server it would serve stale files. To try it here anyway, open the app with
+ * ?sw at the end of the address.
+ */
+function keepOffline() {
+  const testing = new URLSearchParams(location.search).has('sw');
+  if (!('serviceWorker' in navigator) || (location.protocol !== 'https:' && !testing)) return;
+  const hadOne = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadOne) toast('A new version is ready.', { label: 'Reload', run: () => location.reload() });
+  });
+}
+
+async function loadLocal() {
+  if (!LOCAL) return false;
+  try {
+    const res = await fetch('/local/records', { cache: 'no-store' });
+    if (!res.ok) return false;
+    await store.replace(await res.json());
+    return true;
+  } catch { return false; }
+}
+
+function ctx() {
+  return {
+    state: store.get(),
+    today: D.today(),
+    now: () => new Date().toISOString(),
+    local: LOCAL,
+    apply: store.apply,
+    redraw: draw,
+    toast,
+    loadLocal,
+    go(hash, { replace = false } = {}) {
+      if (location.hash === hash) draw();
+      else if (replace) location.replace(hash);
+      else location.hash = hash;
+    },
+    askOdometer: () => odometerSheet(ctx()),
+    markDone: (id) => doneSheet(ctx(), id),
+    editRule: (id) => ruleSheet(ctx(), id),
+  };
+}
+
+let shown = null;
+function draw() {
+  const r = route();
+  const keep = r.path === shown ? window.scrollY : 0;
+  view.replaceChildren(r.screen(ctx(), ...r.args));
+  for (const a of tabs.querySelectorAll('[data-tab]')) {
+    const on = a.dataset.tab === r.tab;
+    a.classList.toggle('on', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+  shown = r.path;
+  window.scrollTo(0, keep);
+}
+
+/** Asks for the odometer, unless there is already a reading for today or the person is in the middle of something. */
+function maybeAsk() {
+  const s = store.get();
+  if (!s.visits.length && !s.readings.length) return;
+  if (route().form || anyOpen()) return;
+  const today = D.today();
+  if (M.readings(s).some((r) => r.date === today)) return;
+  odometerSheet(ctx(), { asked: true });
+}
+
+async function start() {
+  const app = document.getElementById('app');
+  let s;
+  try {
+    s = await store.open();
+  } catch (err) {
+    app.replaceChildren(h('div', { class: 'shell' }, h('div', { class: 'empty' }, h('b', null, 'The app cannot keep its records here'), 'This browser will not let the app store anything. Private browsing does this. ', String(err && err.message ? err.message : ''))));
+    return;
+  }
+  // ?empty starts with nothing, the way a new phone does, for trying sync on this computer.
+  const fresh = new URLSearchParams(location.search).has('empty');
+  if (!s && !(!fresh && (await loadLocal()))) await store.replace(emptyState());
+
+  app.replaceChildren(tabs, h('div', { class: 'shell' }, view));
+  draw();
+  window.addEventListener('hashchange', draw);
+  store.onChange(() => { if (!route().form) draw(); });
+
+  // Home says so when a sync has failed, and stops saying so when one works.
+  let failing = false;
+  onStatus(() => {
+    const now = status.failed;
+    if (now !== failing && route().path === '/' && !anyOpen()) draw();
+    failing = now;
+  });
+  startAutoSync();
+  keepOffline();
+
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    const away = hiddenAt ? Date.now() - hiddenAt : 0;
+    if (!route().form && !anyOpen()) draw();          // the day may have changed
+    if (away >= ASK_AFTER_MS) settled(4000).then(maybeAsk);
+  });
+  // A reading typed on another device today should arrive before the app asks for one here.
+  settled(4000).then(maybeAsk);
+}
+
+start();

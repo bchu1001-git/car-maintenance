@@ -1,0 +1,10 @@
+{
+  "name": "car",
+  "private": true,
+  "type": "module",
+  "description": "A small web app that tracks one car's maintenance and says what is coming due.",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "dev": "node scripts/dev-server.mjs"
+  }
+}

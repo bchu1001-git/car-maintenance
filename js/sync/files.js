@@ -1,0 +1,128 @@
+// The files the records are kept in, in the private repository: their names, how each one is
+// written, and how each is checked when it is read back. Pure: no network, no storage, no screen.
+//
+//   car.json            { v, car, itemNotes }        the car, its own rules, notes kept with items
+//   visits/<id>.json    one visit
+//   readings.json       [ reading ]                  odometer readings typed in
+//   deleted.json        [ { kind, id, at } ]         what was removed, so it does not come back
+//
+// Anything else in the repository belongs to something else and is never touched.
+
+import { itemById } from '../items.js';
+import { isDate } from '../dates.js';
+import { cleanRule } from '../ops.js';
+
+export const CAR = 'car.json';
+export const READINGS = 'readings.json';
+export const DELETED = 'deleted.json';
+export const visitPath = (id) => 'visits/' + id + '.json';
+export const visitIdOf = (path) => {
+  const m = /^visits\/([a-z0-9]+)\.json$/.exec(path);
+  return m ? m[1] : null;
+};
+
+const VISIT = ['id', 'date', 'approx', 'miles', 'milesApprox', 'shop', 'owned', 'jobs', 'fees', 'tax', 'costPending', 'note', 'review', 'source', 'updated'];
+const JOB = ['item', 'only', 'note', 'amount', 'lines'];
+const LINE = ['kind', 'part', 'text', 'qty', 'each', 'amount'];
+const CAR_KEYS = ['name', 'model', 'inService', 'inServiceMiles', 'bought', 'rules', 'updated'];
+const READING = ['id', 'date', 'miles', 'from', 'at'];
+
+const isObject = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+
+/** The same value with every object's keys in alphabetical order, so that equal records make equal files. */
+function sorted(value) {
+  if (Array.isArray(value)) return value.map(sorted);
+  if (!isObject(value)) return value;
+  const out = {};
+  for (const key of Object.keys(value).sort()) if (value[key] !== undefined) out[key] = sorted(value[key]);
+  return out;
+}
+
+/** The known fields first, in a fixed order that reads well; anything else after them. */
+function ordered(obj, order, inner = {}) {
+  const out = {};
+  const put = (key) => { if (obj[key] !== undefined) out[key] = inner[key] ? inner[key](obj[key]) : sorted(obj[key]); };
+  for (const key of order) if (key in obj) put(key);
+  for (const key of Object.keys(obj).sort()) if (!(key in out)) put(key);
+  return out;
+}
+
+const text = (value) => JSON.stringify(value, null, 2) + '\n';
+const list = (items, one) => (Array.isArray(items) ? items.map(one) : items);
+
+export function serializeVisit(visit) {
+  const line = (l) => (isObject(l) ? ordered(l, LINE) : l);
+  const job = (j) => (isObject(j) ? ordered(j, JOB, { lines: (ls) => list(ls, line) }) : j);
+  return text(ordered(visit, VISIT, { jobs: (js) => list(js, job) }));
+}
+
+export function serializeCar(car, itemNotes) {
+  return text({ v: 1, car: ordered(car, CAR_KEYS), itemNotes: sorted(itemNotes || {}) });
+}
+
+const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+export function serializeReadings(readings) {
+  const all = (readings || []).slice().sort((a, b) => byText(a.date, b.date) || byText(a.id, b.id));
+  return text(all.map((r) => ordered(r, READING)));
+}
+
+export function serializeDeleted(deleted) {
+  const all = (deleted || []).slice().sort((a, b) => byText(a.kind, b.kind) || byText(a.id, b.id));
+  return text(all.map((d) => ({ kind: d.kind, id: d.id, at: d.at })));
+}
+
+function json(source) {
+  try { return JSON.parse(source); } catch { return undefined; }
+}
+const whole = (n) => Number.isInteger(n);
+
+/**
+ * Each reader returns the record, or null when the file is not one this version of the app
+ * understands. A file that cannot be read is left exactly as it is: never changed, never removed.
+ */
+export function readVisit(source, id) {
+  const v = json(source);
+  if (!isObject(v) || v.id !== id || !isDate(v.date)) return null;
+  if (v.miles != null && !(whole(v.miles) && v.miles >= 0)) return null;
+  if (!Array.isArray(v.jobs) || !v.jobs.length) return null;
+  for (const j of v.jobs) {
+    if (!isObject(j) || !itemById(j.item)) return null;
+    if (j.amount != null && !whole(j.amount)) return null;
+    if (j.lines != null && !(Array.isArray(j.lines) && j.lines.every((l) => isObject(l) && whole(l.amount)))) return null;
+  }
+  if (v.fees != null && !whole(v.fees)) return null;
+  if (v.tax != null && !whole(v.tax)) return null;
+  if (v.updated != null && typeof v.updated !== 'string') return null;
+  return v;
+}
+
+export function readCar(source) {
+  const data = json(source);
+  if (!isObject(data) || !isObject(data.car) || typeof data.car.name !== 'string') return null;
+  const car = data.car;
+  if (car.rules != null && !isObject(car.rules)) return null;
+  for (const [id, rule] of Object.entries(car.rules || {})) {
+    if (!itemById(id)) return null;
+    try { cleanRule(rule, id); } catch { return null; }
+  }
+  for (const key of ['inService', 'updated']) if (car[key] != null && typeof car[key] !== 'string') return null;
+  if (car.bought != null && !(isObject(car.bought) && isDate(car.bought.date))) return null;
+  const notes = data.itemNotes == null ? {} : data.itemNotes;
+  if (!isObject(notes) || Object.values(notes).some((n) => typeof n !== 'string')) return null;
+  return { car: { ...car, rules: car.rules || {} }, itemNotes: notes };
+}
+
+export function readReadings(source) {
+  const all = json(source);
+  if (!Array.isArray(all)) return null;
+  for (const r of all) if (!isObject(r) || typeof r.id !== 'string' || !isDate(r.date) || !(whole(r.miles) && r.miles >= 0)) return null;
+  return all;
+}
+
+export function readDeleted(source) {
+  const all = json(source);
+  if (!Array.isArray(all)) return null;
+  for (const d of all) if (!isObject(d) || typeof d.kind !== 'string' || typeof d.id !== 'string' || typeof d.at !== 'string') return null;
+  return all;
+}

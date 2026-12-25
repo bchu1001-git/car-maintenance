@@ -1,0 +1,32 @@
+# Car
+
+A small web app that tracks one car's maintenance: what was done, what it cost, and what is coming due.
+
+- **Home** shows what is due and what is coming up, by miles or by date, whichever comes first.
+- **Log** holds every visit, with each job and its line items.
+- **Costs** adds it up by year and by item, and saves a spreadsheet file.
+- **Rules** for when each item is due can be changed per car.
+- **Sync** keeps the records the same on every device, through a private GitHub repository of your own.
+- **Offline:** it opens and takes changes with no connection.
+
+It is plain HTML, CSS and JavaScript, with no build step and no dependencies. The app is served by
+GitHub Pages and added to a phone's Home Screen.
+
+This repository holds the code only. Records are kept on your own devices and in a private repository
+that only your devices can read. See [docs/setup.md](docs/setup.md) to set it up.
+
+## Run it
+
+```bash
+node scripts/dev-server.mjs
+```
+
+Then open http://localhost:5180.
+
+## Test it
+
+```bash
+node --test tests/*.test.js
+```
+
+It was built by one person with an AI coding assistant, Anthropic's Claude.

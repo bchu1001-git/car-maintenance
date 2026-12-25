@@ -1,0 +1,190 @@
+// Add a visit by hand, or edit one that is already in the log.
+
+import { h } from './h.js';
+import * as C from '../costs.js';
+import * as D from '../dates.js';
+import * as M from '../model.js';
+import { ITEMS } from '../items.js';
+import { ONLY, ONLY_TEXT, Problem, cleanVisit, saveVisit, newId, checkReading } from '../ops.js';
+import { back, n0 } from './parts.js';
+import { typedMiles } from './sheets.js';
+
+const text$ = (cents) => (cents == null ? '' : (cents / 100).toFixed(2));
+const newLine = (kind) => ({ kind, text: kind === 'labor' ? 'Labor' : '', part: '', qtyText: '', eachText: '', amountText: '' });
+const newJob = () => ({ item: '', only: '', note: '', amountText: '', lines: null });
+
+function toDraft(v) {
+  return {
+    date: v.date, milesText: v.miles == null ? '' : String(v.miles), shop: v.shop || '',
+    jobs: v.jobs.map((j) => ({
+      item: j.item, only: j.only || '', note: j.note || '', amountText: text$(j.amount),
+      lines: j.lines && j.lines.length ? j.lines.map((l) => ({ kind: l.kind, text: l.text || '', part: l.part || '', qtyText: l.qty == null ? '' : String(l.qty), eachText: text$(l.each), amountText: text$(l.amount) })) : null,
+    })),
+    feesText: text$(v.fees), taxText: text$(v.tax), costPending: !!v.costPending, note: v.note || '',
+  };
+}
+
+/** What a line comes to while it is being typed: its amount, or quantity times price. */
+function lineCents(l) {
+  const a = C.toCents(l.amountText);
+  if (a != null) return a;
+  const q = Number(l.qtyText);
+  const e = C.toCents(l.eachText);
+  return q > 0 && e != null ? Math.round(q * e) : 0;
+}
+const jobCents = (j) => (j.lines ? j.lines.reduce((a, l) => a + lineCents(l), 0) : C.toCents(j.amountText) || 0);
+
+export function edit(ctx, id) {
+  const { state, today } = ctx;
+  const old = id ? state.visits.find((v) => v.id === id) : null;
+  if (id && !old) return h('div', null, back('Log', '#/log'), h('div', { class: 'empty' }, h('b', null, 'No such visit'), 'It may have been deleted.'));
+  const draft = old ? toDraft(old) : { date: today, milesText: '', shop: '', jobs: [newJob()], feesText: '', taxText: '', costPending: false, note: '' };
+  const shops = [...new Set(state.visits.map((v) => v.shop).filter(Boolean))].sort();
+  const leave = old ? '#/visit/' + old.id : '#/';
+  let agreed = null;
+
+  const bind = (obj, key, props = {}) => h('input', { type: 'text', autocomplete: 'off', value: obj[key], oninput: (e) => { obj[key] = e.target.value; }, ...props });
+  const money = (obj, key, props = {}) => h('span', { class: 'money' }, bind(obj, key, { inputmode: 'decimal', ...props }));
+  const field = (label, control, optional) => h('label', { class: 'field' }, h('span', null, label, optional ? [' ', h('em', null, 'optional')] : null), control);
+
+  const jobsBox = h('div');
+  const totalOut = h('span', { class: 'num' });
+  const problem = h('p', { class: 'problem', role: 'alert', hidden: true });
+  const say = (text) => { problem.textContent = text; problem.hidden = !text; if (text) problem.scrollIntoView({ block: 'center' }); };
+
+  const refresh = () => {
+    const total = draft.jobs.reduce((a, j) => a + jobCents(j), 0) + (C.toCents(draft.feesText) || 0) + (C.toCents(draft.taxText) || 0);
+    totalOut.textContent = C.money(total);
+    for (const out of jobsBox.querySelectorAll('[data-job-total]')) out.textContent = C.money(jobCents(draft.jobs[Number(out.dataset.jobTotal)]));
+  };
+
+  const itemSelect = (job) => {
+    const opt = (i) => h('option', { value: i.id }, i.name);
+    return h('select', { value: job.item, onchange: (e) => { job.item = e.target.value; } },
+      h('option', { value: '' }, 'Choose an item'),
+      h('optgroup', { label: 'On a schedule' }, ITEMS.filter((i) => M.ruleFor(state, i)).map(opt)),
+      h('optgroup', { label: 'Everything else' }, ITEMS.filter((i) => !M.ruleFor(state, i)).map(opt)));
+  };
+
+  const lineBox = (job, l, i) => h('div', { class: 'ln' },
+    h('div', { class: 'ln-main' },
+      bind(l, 'text', { placeholder: 'What it was', 'aria-label': 'What it was' }),
+      money(l, 'amountText', { placeholder: 'Amount', 'aria-label': 'Amount' })),
+    h('div', { class: 'ln-more' },
+      h('select', { value: l.kind, 'aria-label': 'Kind', onchange: (e) => { l.kind = e.target.value; } }, h('option', { value: 'part' }, 'Part'), h('option', { value: 'labor' }, 'Labor'), h('option', { value: 'other' }, 'Other')),
+      bind(l, 'qtyText', { inputmode: 'decimal', placeholder: 'Qty', 'aria-label': 'Quantity' }),
+      money(l, 'eachText', { placeholder: 'Each', 'aria-label': 'Price each' }),
+      bind(l, 'part', { placeholder: 'Part no.', 'aria-label': 'Part number' })),
+    h('button', { class: 'btn quiet ln-x', type: 'button', onclick: () => { job.lines.splice(i, 1); if (!job.lines.length) job.lines = null; drawJobs(); } }, 'Remove this line'));
+
+  const jobBox = (job, i) => h('section', { class: 'job' },
+    h('div', { class: 'job-head' },
+      h('span', null, draft.jobs.length > 1 ? `Job ${i + 1}` : 'The job'),
+      draft.jobs.length > 1 ? h('button', { class: 'btn quiet', type: 'button', onclick: () => { draft.jobs.splice(i, 1); drawJobs(); } }, 'Remove') : null),
+    field('Item', itemSelect(job)),
+    field('What happened', h('select', { value: job.only, onchange: (e) => { job.only = e.target.value; } },
+      h('option', { value: '' }, 'Done'), ONLY.map((k) => h('option', { value: k }, ONLY_TEXT[k])))),
+    job.lines
+      ? [
+        job.lines.map((l, k) => lineBox(job, l, k)),
+        h('div', { class: 'sum total' }, h('span', null, 'This job'), h('span', { class: 'num', 'data-job-total': String(i) })),
+        h('div', { class: 'actions' },
+          h('button', { class: 'btn quiet', type: 'button', onclick: () => { job.lines.push(newLine('part')); drawJobs(); } }, 'Add a line'),
+          h('button', { class: 'btn quiet', type: 'button', onclick: () => { if (!job.amountText && jobCents(job)) job.amountText = text$(jobCents(job)); job.lines = null; drawJobs(); } }, 'Use one cost instead')),
+      ]
+      : [
+        field('Cost', money(job, 'amountText'), true),
+        h('button', { class: 'btn quiet', type: 'button', onclick: () => { job.lines = [newLine('part'), newLine('labor')]; job.amountText = ''; drawJobs(); } }, 'List the parts and labor instead'),
+      ],
+    field('Note', bind(job, 'note'), true));
+
+  function drawJobs() {
+    jobsBox.replaceChildren(...draft.jobs.map(jobBox));
+    refresh();
+  }
+
+  /** The visit as typed, or a Problem that says what to fix. */
+  const build = () => {
+    const cents = (text, what) => {
+      if (!String(text).trim()) return null;
+      const c = C.toCents(text);
+      if (c == null) throw new Problem(`${what} is not an amount: “${String(text).trim()}”. Type it like 21.23.`);
+      return c;
+    };
+    if (!D.isDate(draft.date)) throw new Problem('Pick the day of the visit.');
+    if (draft.date > today) throw new Problem('That day has not come yet.');
+    let miles = null;
+    if (draft.milesText.trim()) {
+      miles = typedMiles(draft.milesText);
+      if (miles == null) throw new Problem('Type the mileage as a whole number, or leave it empty.');
+    }
+    const jobs = draft.jobs.map((j) => {
+      if (!j.item) throw new Problem('Choose an item for each job.');
+      const out = { item: j.item, only: j.only || undefined, note: j.note };
+      if (j.lines) {
+        out.lines = j.lines.map((l) => {
+          const qty = l.qtyText.trim() ? Number(l.qtyText) : null;
+          if (qty != null && !(qty > 0)) throw new Problem(`A quantity is not a number: “${l.qtyText.trim()}”.`);
+          const each = cents(l.eachText, 'A price');
+          let amount = cents(l.amountText, 'An amount');
+          if (amount == null && qty != null && each != null) amount = Math.round(qty * each);
+          return { kind: l.kind, text: l.text, part: l.part, qty, each, amount };
+        });
+      } else {
+        out.amount = cents(j.amountText, 'A cost');
+      }
+      return out;
+    });
+    const input = {
+      id: old ? old.id : newId('v'), date: draft.date, miles, shop: draft.shop, jobs,
+      fees: cents(draft.feesText, 'The fees'), tax: cents(draft.taxText, 'The tax'),
+      costPending: draft.costPending, note: draft.note, source: old ? old.source : 'hand',
+    };
+    if (old) {
+      if (old.owned === false) input.owned = false;
+      if (old.approx && old.date === draft.date) input.approx = old.approx;
+      if (old.milesApprox && old.miles === miles) input.milesApprox = true;
+    }
+    cleanVisit(input);          // throws a Problem if anything else is wrong
+    return input;
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    let input;
+    try { input = build(); } catch (err) { if (err instanceof Problem) return say(err.message); throw err; }
+    // Compare with every other reading, not with this visit's own earlier mileage.
+    const others = old ? { ...state, visits: state.visits.filter((v) => v.id !== old.id) } : state;
+    const last = M.odometer(others, today).last;
+    const changed = !old || old.miles !== input.miles;
+    if (input.miles != null && changed && last && input.date >= last.date && agreed !== input.miles) {
+      const c = checkReading(others, input.miles, input.date);
+      if (c.ask === 'lower') { agreed = input.miles; return say(`That mileage is lower than your last reading (${n0(c.last.miles)} on ${D.near(c.last.date, today)}). Press Save again to keep it.`); }
+    }
+    await ctx.apply((s) => saveVisit(s, input, ctx.now()));
+    ctx.toast('Saved.');
+    ctx.go('#/visit/' + input.id, { replace: true });
+  };
+
+  drawJobs();
+  return h('form', { onsubmit: submit, oninput: () => { say(''); refresh(); }, novalidate: true },
+    back(old ? 'Back' : 'Home', leave),
+    h('h1', null, old ? 'Edit visit' : 'Add a visit'),
+    h('div', { class: 'pair' },
+      field('Date', bind(draft, 'date', { type: 'date', max: today })),
+      field('Miles', bind(draft, 'milesText', { inputmode: 'numeric' }), true)),
+    field('Where', bind(draft, 'shop', { list: 'edit-shops' }), true),
+    h('datalist', { id: 'edit-shops' }, shops.map((s) => h('option', { value: s }))),
+    jobsBox,
+    h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => { draft.jobs.push(newJob()); drawJobs(); } }, 'Add another job')),
+    h('div', { class: 'pair' },
+      field('Fees', money(draft, 'feesText'), true),
+      field('Tax', money(draft, 'taxText'), true)),
+    h('div', { class: 'sum total' }, h('span', null, 'Total'), totalOut),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: draft.costPending, onchange: (e) => { draft.costPending = e.target.checked; } }), 'The cost is still to come'),
+    field('Note', h('textarea', { value: draft.note, oninput: (e) => { draft.note = e.target.value; } }), true),
+    problem,
+    h('div', { class: 'actions' },
+      h('a', { class: 'btn', href: leave }, 'Cancel'),
+      h('button', { class: 'btn main', type: 'submit' }, 'Save')));
+}
