@@ -61,7 +61,8 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
 - Sync never loses records on a guess. A visit missing from GitHub only counts as removed there when
   the repository's history still contains the last change this device saw (`descends` in `github.js`).
   A file the app cannot read is reported and left alone. Other files in the repository are never
-  touched. Every change that can travel carries `updated`, and every removal leaves a line in `deleted`.
+  touched. A copy of the car that knows nothing about it (a new device that was only given a name)
+  never replaces one that does: only what was typed there is taken (`mergeCar` in `merge.js`). Every change that can travel carries `updated`, and every removal leaves a line in `deleted`.
 - The records in GitHub are four kinds of file: `car.json`, `visits/<id>.json`, `readings.json`,
   `deleted.json`. Change how one is written and every device re-sends it, so keep `files.js` stable.
 - The publish script only sends file types on its list and stops on anything that looks like a key or

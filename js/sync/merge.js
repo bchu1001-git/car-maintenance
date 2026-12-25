@@ -14,6 +14,30 @@ export const time = (stamp) => {
 /** A car nobody has set up yet. It never replaces a real one and is never sent anywhere. */
 export const isBlankCar = (car) => !car || (!car.updated && !car.inService && !car.bought && !car.model && !Object.keys(car.rules || {}).length);
 
+/** What is known about the car itself. It is set once, when the history is brought in. */
+const FACTS = ['model', 'inService', 'inServiceMiles', 'bought'];
+const hasFacts = (car) => FACTS.some((key) => car[key] != null && car[key] !== '');
+
+/**
+ * Two copies of the car, and the notes kept with it, into one. The newer copy wins, and a tie goes
+ * to `theirs`. A car nobody has set up never wins.
+ *
+ * One case is different. A device that has not synced yet knows nothing about the car, and typing
+ * a name there (or a rule, or a note) makes its copy the newer one. That copy must not wipe what
+ * the other one knows: only what was typed is taken from it, on top of the other copy.
+ */
+function mergeCar(mine, theirs) {
+  const whole = (side) => ({ car: side.car, itemNotes: side.itemNotes || {} });
+  if (!theirs.car) return whole(mine);
+  if (isBlankCar(mine.car)) return whole(theirs);
+  if (isBlankCar(theirs.car)) return whole(mine);
+  const [newer, older] = time(mine.car.updated) > time(theirs.car.updated) ? [mine, theirs] : [theirs, mine];
+  if (hasFacts(newer.car) || !hasFacts(older.car)) return whole(newer);
+  const car = { ...older.car, name: newer.car.name || older.car.name, rules: { ...(older.car.rules || {}), ...(newer.car.rules || {}) } };
+  if (newer.car.updated) car.updated = newer.car.updated;
+  return { car, itemNotes: { ...(older.itemNotes || {}), ...(newer.itemNotes || {}) } };
+}
+
 const asMap = (visits) => (visits instanceof Map ? visits : new Map((visits || []).map((v) => [v.id, v])));
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -89,11 +113,8 @@ export function mergeRecords(mine, theirs, { base = {}, hashes = { mine: new Map
   }
   const readings = [...daily.values()].sort((a, b) => byText(a.date, b.date) || byText(a.id, b.id));
 
-  // The car and the notes kept with items travel together. This device's copy wins only when it is
-  // really newer; a car nobody has set up never wins.
-  const mineWins = !theirs.car || (!isBlankCar(mine.car) && (isBlankCar(theirs.car) || time(mine.car.updated) > time(theirs.car.updated)));
-  const car = mineWins ? mine.car : theirs.car;
-  const itemNotes = (mineWins ? mine.itemNotes : theirs.itemNotes) || {};
+  // The car and the notes kept with items travel together.
+  const { car, itemNotes } = mergeCar(mine, theirs);
 
   const deleted = [...gone.values()].sort((a, b) => byText(a.kind, b.kind) || byText(a.id, b.id));
   return { state: { v: 1, car, itemNotes, visits, readings, deleted }, clashes };

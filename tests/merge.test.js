@@ -147,6 +147,36 @@ test('equal records make the same file, whatever order their fields were written
   assert.equal(F.serializeReadings([reading('r2', '2026-05-04', 2, T1), reading('r1', '2026-05-01', 1, T1)]), F.serializeReadings([reading('r1', '2026-05-01', 1, T1), reading('r2', '2026-05-04', 2, T1)]));
 });
 
+test('a name typed on a device that has not synced yet does not wipe what is known about the car', () => {
+  const { rules: _, ...facts } = car;
+  const known = { ...facts, rules: { oil: { every: { miles: 7500 } } } };            // as uploaded: no `updated`
+  const github = records([v('a', T1)], { car: known, itemNotes: { oil: 'Uses 0W-20' } });
+  const phone = { ...emptyState(), car: { name: 'Mazda', rules: {}, updated: T3 } };  // renamed before connecting
+
+  for (const [mine, theirs] of [[phone, github], [github, phone]]) {
+    const out = mergeRecords(mine, theirs, {}).state;
+    assert.equal(out.car.name, 'Mazda');
+    assert.equal(out.car.updated, T3);
+    for (const key of ['model', 'inService', 'inServiceMiles', 'bought']) assert.deepEqual(out.car[key], car[key], key);
+    assert.deepEqual(out.car.rules, known.rules);
+    assert.deepEqual(out.itemNotes, { oil: 'Uses 0W-20' });
+  }
+
+  // A rule and a note typed there before connecting are kept as well, on top of the rest.
+  const busy = { ...phone, car: { ...phone.car, rules: { coolant: { off: true } } }, itemNotes: { wipers: '22 inch' } };
+  const out = mergeRecords(busy, github, {}).state;
+  assert.deepEqual(out.car.rules, { oil: { every: { miles: 7500 } }, coolant: { off: true } });
+  assert.deepEqual(out.itemNotes, { oil: 'Uses 0W-20', wipers: '22 inch' });
+  assert.equal(out.car.inService, car.inService);
+
+  // Between two devices that both know the car, the newer copy still wins whole: a rule taken
+  // back off on one of them stays off.
+  const older = records([], { car: { ...known, updated: T1 } });
+  const newer = records([], { car: { ...facts, rules: {}, updated: T2 } });
+  assert.deepEqual(mergeRecords(newer, older, {}).state.car.rules, {});
+  assert.deepEqual(mergeRecords(older, newer, {}).state.car.rules, {});
+});
+
 test('the car, the readings and the removals read back as written', () => {
   const mine = { ...car, rules: { oil: { every: { miles: 7500 } }, battery: { off: true } }, updated: T1 };
   assert.deepEqual(F.readCar(F.serializeCar(mine, { wipers: '2027 set bought' })), { car: mine, itemNotes: { wipers: '2027 set bought' } });

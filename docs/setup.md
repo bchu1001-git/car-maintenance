@@ -106,12 +106,15 @@ up. Pick one way.
 ## 7. On the iPhone
 
 1. In Safari, open `https://YOUR-USERNAME.github.io/car-maintenance/`
-2. Tap **Share**, then **Add to Home Screen**. Leave **Open as Web App** on, then tap **Add**.
+2. Tap the **…** button, then **Share**. On the sheet that opens, tap **Add to Home Screen**
+   (tap **View More** at the bottom of the list if it is not shown). Leave **Open as Web App** on,
+   then tap **Add**.
 3. Open **Car** from the Home Screen. Always use the icon from here on: it keeps its own copy of
    the records, separate from Safari's.
 4. Tap the car's name at the top right and scroll to **Sync**.
 5. **Private repository:** `YOUR-USERNAME/car-records`
-6. **Device key:** paste the device key. **This device:** `iPhone`
+6. **Device key:** paste the device key, the one made for `car-records`. The publishing key does
+   not work here. **This device:** `iPhone`, or any name you like; it only labels this phone's changes.
 7. Tap **Connect**. Your visits appear, and it says **Synced just now.**
 
 On a Mac: open the address in Safari, then **File**, **Add to Dock**, and connect the same way.
