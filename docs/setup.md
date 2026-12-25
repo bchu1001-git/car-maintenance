@@ -127,8 +127,8 @@ The app can read an invoice from the shop's PDF, or from pictures of each page, 
 to check. The reading is done by a small program that GitHub runs inside `car-records`. It needs
 three things added there, once. After that every device that syncs can send invoices.
 
-**What is sent.** You cut off the part of each page that names the customer, on your device. Only
-the cut picture leaves it. The picture goes to `car-records`, and from there to Google's Gemini
+**What is sent.** You cut out the parts of each page that are personal, on your device. Only the
+cut picture leaves it. The picture goes to `car-records`, and from there to Google's Gemini
 service, which reads it. On Google's free tier, what is sent may be used to improve its products and
 may be seen by its reviewers, so cover anything personal that the cut leaves showing.
 
@@ -157,6 +157,9 @@ The key is free. Do not paste it anywhere except the page in the next step.
 
 ### 8c. Save the key in `car-records`
 
+Do this and step 8d in a browser that is signed in to github.com as you. To anyone else GitHub shows
+**Page not found** for a private repository, as if it were not there.
+
 1. Open https://github.com/YOUR-USERNAME/car-records/settings/secrets/actions/new (put your own name
    in place of YOUR-USERNAME). By hand: open `car-records`, then **Settings**, then **Secrets and
    variables**, then **Actions**, then **New repository secret**.
@@ -168,11 +171,7 @@ GitHub never shows a secret again once it is saved, not even to you. The app nev
 
 ### 8d. Add the file that starts the reader
 
-The easy way is from the app: open **Settings**, then **Reading invoices**, and press **Open the new
-file page**. The page opens on GitHub with the name and the text already filled in. Press **Commit
-changes**, then **Commit changes** again in the box that appears.
-
-By hand instead:
+In the same browser as step 8c, by hand:
 
 1. Open `car-records` on GitHub. Press **Add file**, then **Create new file**.
 2. In the name box, paste: `.github/workflows/read-invoice.yml`
@@ -220,6 +219,12 @@ jobs:
 
 4. Press **Commit changes**, then **Commit changes** again.
 
+There is also a shortcut in the app: **Settings**, then **Reading invoices**, then **Open the new
+file page** opens the same page with the name and the text already filled in. It only works where
+the browser is signed in to GitHub. An app on the Home Screen opens links in a browser of its own,
+which usually is not, and GitHub then shows **Page not found**. In that case press **Copy the link**
+and paste it into the browser where you use GitHub, or use the steps above.
+
 The file holds no name and no key. If the app's own repository is not called `car-maintenance`,
 change that one word in the file.
 
@@ -228,16 +233,33 @@ change that one word in the file.
 1. In the app, open **Settings**, then **Reading invoices**, and press **Check again**. It should say
    **Ready**.
 2. Press **+**, then **Read an invoice**, and choose the PDF, or take a picture of each page.
-3. Drag the red line to just below the part that names the customer. Everything above it is removed.
-   Use **Cover a spot** to black out anything personal that is still showing, such as a VIN or a plate.
-4. Press **Look it over**. What you see there is everything that leaves the device. Press **Send to
-   be read**.
+3. Cut out what is personal. Everything shaded is removed:
+   - Drag the top line down to cut off the top of the page, and the bottom line up to cut off the
+     bottom.
+   - For anything in between, press **Cut out a part**. A shaded band appears in the middle of the
+     screen. Drag its first line by the dot on the left and its second line by the dot on the right,
+     until the band covers the part. Press **Cut out a part** again for each further part; there is
+     no limit. **Remove this cut** takes one away.
+   - Use **Cover a spot** to black out something small, such as a member number, a VIN or a plate.
+   - Under the page, **Around each cut, enlarged** shows what is left at the edge of every cut. Look
+     there for half a line of text that a cut did not quite remove.
+4. Press **Look it over**. What you see there is everything that leaves the device: the parts that
+   are kept, joined together, with a grey line where a part was cut out. Press **Send to be read**.
 5. About a minute later the app shows **Ready to check**. Open it, compare it with the picture, fix
    anything that was misread, and press **Keep this visit**. Until you do, the reading counts for
    nothing: not in the log, the costs or what is due.
 
-The cut is remembered for each shop on that device, so the next invoice from the same shop starts
-with the line already in place.
+The cuts are remembered for each shop on that device, so the next invoice from the same shop starts
+with them already in place.
+
+**When the visit is already in your log.** A visit may be there without its cost: one you typed in,
+or one brought over from a spreadsheet, before the receipt was read. The check screen then says
+**This looks like a visit already in your log** and names it. Leave **Already logged?** on **Yes**
+and **Keep this visit** puts the reading in that visit's place, so the work is listed once; a
+mileage or place the receipt does not show is taken from the older entry. Choose **No, this is a new
+visit** to keep both. The app only suggests **Yes** by itself for a visit that is marked **cost to
+add**, or one on the same day with no cost. Any other visit within 45 days is in the list for you to
+choose.
 
 ## After that
 
@@ -259,6 +281,7 @@ with the line already in place.
 | **That repository is public.** | Records only go to a private repository. Check the name. |
 | **No connection.** | Nothing to do. It tries again by itself. |
 | **Not synced.** on Home | The last sync did not work. Open Settings to see why. Your changes are safe on the device. |
+| GitHub shows **Page not found** for a link from the app | That browser is not signed in to GitHub as you. Do step 8d by hand in the browser where you use GitHub. |
 | **Set up the reader first** | The file from step 8d is not in `car-records`. Do step 8d, then press **Check again**. |
 | **Being read…** for more than five minutes | Open `car-records` on GitHub and press **Actions**. A red mark on the newest **Read invoices** run says what went wrong. Then press **Send it again** in the app. |
 | **The reader has no key.** | Step 8c was skipped, or the name was not exactly `GEMINI_API_KEY`. |

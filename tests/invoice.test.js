@@ -142,3 +142,82 @@ test('a visit waiting to be checked counts for nothing until it is kept', () => 
   assert.equal(M.logged(after, 'brake-fluid').length, 1);
   assert.equal(totals(after).total, totals(before).total + 22008);
 });
+
+// ---------- a reading of a visit that is already in the log ----------
+
+import { alreadyLogged } from '../js/invoice.js';
+import { saveInPlaceOf } from '../js/ops.js';
+
+const readingOf = (date, items, over = {}) => ({ ...visit(date, null, items), id: 'vreading0001', review: true, source: 'invoice', reading: { checks: [], unsure: [], date: 'page' }, ...over });
+
+test('a logged visit that is waiting for its cost is offered as the same visit', () => {
+  const placeholder = { ...visit('2026-12-24', 81759, ['tires']), id: 'vold00000001', shop: 'Tire Barn', costPending: true };
+  const other = { ...visit('2026-12-22', 81721, [{ item: 'oil', amount: 8900 }]), id: 'vold00000002', shop: 'Corner Garage' };
+  const far = { ...visit('2026-06-01', 78000, [{ item: 'tires', amount: 2000 }]), id: 'vold00000003' };
+  const found = alreadyLogged(readingOf('2026-12-24', ['tires']), [other, far, placeholder]);
+  assert.equal(found.likely.id, 'vold00000001');
+  assert.deepEqual(found.near.map((v) => v.id), ['vold00000001', 'vold00000002']);      // the far one is not listed
+});
+
+test('the receipt may be read days later, and the place alone is enough for a visit that is waiting', () => {
+  const placeholder = { ...visit('2026-12-24', 81759, ['tires']), id: 'vold00000001', shop: 'Tire Barn', costPending: true };
+  assert.equal(alreadyLogged(readingOf('2027-01-05', ['tires']), [placeholder]).likely.id, 'vold00000001');
+  assert.equal(alreadyLogged(readingOf('2026-12-24', ['other'], { shop: 'tire barn ' }), [placeholder]).likely.id, 'vold00000001');
+  assert.equal(alreadyLogged(readingOf('2026-12-24', ['other']), [placeholder]).likely, null);
+  assert.equal(alreadyLogged(readingOf('2026-12-24', ['other']), [placeholder]).near.length, 1);      // still listed, to choose by hand
+});
+
+test('a full visit is never offered unasked, only listed', () => {
+  const full = { ...visit('2026-12-24', 81759, [{ item: 'tires', amount: 80000 }]), id: 'vold00000001', shop: 'Tire Barn' };
+  const found = alreadyLogged(readingOf('2026-12-24', ['tires'], { shop: 'Tire Barn' }), [full]);
+  assert.equal(found.likely, null);
+  assert.deepEqual(found.near.map((v) => v.id), ['vold00000001']);
+});
+
+test('a visit on the same day with no cost at all counts as waiting; an older free one does not', () => {
+  const free = { ...visit('2026-12-24', 81759, ['tires']), id: 'vold00000001' };
+  assert.equal(alreadyLogged(readingOf('2026-12-24', ['tires']), [free]).likely.id, 'vold00000001');
+  assert.equal(alreadyLogged(readingOf('2026-12-30', ['tires']), [free]).likely, null);
+});
+
+test('a reading is never matched with itself or with another unchecked reading', () => {
+  const self = readingOf('2026-12-24', ['tires']);
+  const another = { ...readingOf('2026-12-24', ['tires']), id: 'vreading0002' };
+  assert.deepEqual(alreadyLogged(self, [self, another]), { near: [], likely: null });
+});
+
+test('keeping a reading in place of a logged visit leaves one visit and remembers the removal', () => {
+  const placeholder = { ...visit('2026-12-24', 81759, ['tires']), id: 'vold00000001', shop: 'Tire Barn', costPending: true, milesApprox: true };
+  const kept = { ...visit('2026-12-22', 81721, [{ item: 'oil', amount: 8900 }]), id: 'vold00000002' };
+  const before = records([placeholder, kept, readingOf('2026-12-24', ['tires'])]);
+  const input = { id: 'vreading0001', date: '2026-12-24', miles: 81759, shop: 'Tire Barn', jobs: [{ item: 'tires', amount: 81234 }], tax: 5400, source: 'invoice', pictures: 2 };
+  const after = saveInPlaceOf(before, input, 'vold00000001', NOW);
+  assert.deepEqual(after.visits.map((v) => v.id).sort(), ['vold00000002', 'vreading0001']);
+  const v = after.visits.find((x) => x.id === 'vreading0001');
+  assert.equal(v.review, undefined);
+  assert.equal(v.costPending, undefined);
+  assert.equal(v.pictures, 2);
+  assert.equal(v.milesApprox, true);                                   // the mileage was a guess, and still is
+  assert.equal(visitTotal(v), 86634);
+  assert.deepEqual(after.deleted.filter((d) => d.id === 'vold00000001'), [{ kind: 'visit', id: 'vold00000001', at: NOW }]);
+  assert.equal(M.kept(after).length, 2);
+  assert.equal(before.visits.length, 3);                               // the records handed in are not touched
+});
+
+test('with no logged visit chosen, or one that has gone, the reading is simply kept', () => {
+  const before = records([readingOf('2026-12-24', ['tires'])]);
+  const input = { id: 'vreading0001', date: '2026-12-24', miles: 81759, jobs: [{ item: 'tires', amount: 100 }], source: 'invoice' };
+  for (const oldId of ['', 'vgone0000001', 'vreading0001']) {
+    const after = saveInPlaceOf(before, input, oldId, NOW);
+    assert.equal(after.visits.length, 1);
+    assert.equal((after.deleted || []).length, 0);
+  }
+});
+
+test('a visit from before the car was bought stays marked that way when a reading takes its place', () => {
+  const old = { ...visit('2021-04-02', 15000, ['oil']), id: 'vold00000001', owned: false, approx: 'month' };
+  const input = { id: 'vreading0001', date: '2021-04-02', miles: 15000, jobs: [{ item: 'oil', amount: 5000 }], source: 'invoice' };
+  const v = saveInPlaceOf(records([old]), input, 'vold00000001', NOW).visits[0];
+  assert.equal(v.owned, false);
+  assert.equal(v.approx, 'month');
+});

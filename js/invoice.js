@@ -5,9 +5,9 @@
 // prints, and anything that does not agree becomes a line for the owner to look at.
 
 import { ITEMS } from './items.js';
-import { isDate } from './dates.js';
+import { isDate, daysBetween } from './dates.js';
 import { cleanVisit } from './ops.js';
-import { money } from './costs.js';
+import { money, visitTotal } from './costs.js';
 
 /** The names the reader may choose from: the app's own item names. */
 export const READER_ITEMS = ITEMS.map((i) => i.name);
@@ -120,4 +120,33 @@ export function visitFromReading(reading, { id, pages = 1, shop = '', sentOn, no
   visit.reading = { checks, unsure: list(r.unsure).map((u) => redact(u)).filter(Boolean).slice(0, 20), date: onPage ? 'page' : 'sent' };
   visit.updated = now;
   return { visit, empty: false };
+}
+
+/**
+ * The visits already in the log that a reading may be a second copy of: a visit typed in or brought
+ * over before its receipt was read. Pure.
+ *
+ *   near     the logged visits within `within` days of the reading, the likeliest first (8 at most)
+ *   likely   the one to offer without being asked, or null
+ *
+ * Only a visit that is plainly waiting for its receipt is offered unasked: one marked as cost still
+ * to come, or one on the same day with no cost at all, that is for the same work or the same place.
+ * Anything else is only listed, because taking the place of a full visit by mistake would lose it.
+ */
+export function alreadyLogged(reading, visits, { within = 45 } = {}) {
+  if (!reading || !isDate(reading.date)) return { near: [], likely: null };
+  const flat = (s) => String(s || '').trim().toLowerCase();
+  const items = new Set((reading.jobs || []).map((j) => j.item));
+  const shop = flat(reading.shop);
+  const rows = (visits || [])
+    .filter((v) => !v.review && v.id !== reading.id && isDate(v.date))
+    .map((v) => {
+      const days = Math.abs(daysBetween(v.date, reading.date));
+      const same = (v.jobs || []).some((j) => items.has(j.item)) || (!!shop && flat(v.shop) === shop);
+      const waiting = !!v.costPending || (days <= 1 && visitTotal(v) === 0);
+      return { v, days, same, likely: same && waiting };
+    })
+    .filter((x) => x.days <= within)
+    .sort((a, b) => (b.likely - a.likely) || (b.same - a.same) || (a.days - b.days) || (a.v.id < b.v.id ? -1 : 1));
+  return { near: rows.slice(0, 8).map((x) => x.v), likely: rows.length && rows[0].likely ? rows[0].v : null };
 }

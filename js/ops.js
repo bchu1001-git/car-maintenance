@@ -87,6 +87,21 @@ export function saveVisit(state, input, now) {
   return { ...state, visits: [...rest, v] };
 }
 
+/**
+ * Saves a visit in place of one that is already in the log: the new one goes in and the old one comes
+ * out in one step, so the work is never listed twice and never missing. What only the old one knew
+ * (a previous owner's visit, a date or mileage that was a guess) is carried over.
+ */
+export function saveInPlaceOf(state, input, oldId, now) {
+  const old = state.visits.find((v) => v.id === oldId);
+  if (!old || old.id === input.id) return saveVisit(state, input, now);
+  const next = { ...input };
+  if (old.owned === false) next.owned = false;
+  if (old.approx && !next.approx && old.date === next.date) next.approx = old.approx;
+  if (old.milesApprox && old.miles === next.miles) next.milesApprox = true;
+  return removeVisit(saveVisit(state, next, now), oldId, now);
+}
+
 /** Removes a visit and remembers that it was removed, so a later sync does not bring it back. */
 export function removeVisit(state, id, now) {
   if (!state.visits.some((v) => v.id === id)) return state;

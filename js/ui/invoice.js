@@ -6,14 +6,16 @@
 
 import { h, icon } from './h.js';
 import * as C from '../costs.js';
+import * as D from '../dates.js';
 import * as store from '../store.js';
-import { newId, removeVisit } from '../ops.js';
+import { newId, removeVisit, saveInPlaceOf } from '../ops.js';
+import { alreadyLogged } from '../invoice.js';
 import { itemName } from '../items.js';
 import { keptPicture, MAX_PAGES } from '../sync/files.js';
-import { pagesFrom, turned, cutPicture, toBase64, isPdf, NoReader } from '../pages.js';
+import { pagesFrom, turned, cutPicture, keptParts, anyCut, drawPart, drawJoin, JOIN, toBase64, isPdf, NoReader } from '../pages.js';
 import { status, syncNow, invoicesNow, readerReady, sendInvoice, askAbout, loadPicture, ago } from '../sync/auto.js';
 import { KEY_PAGE, SECRET_NAME, READER_FILE, appName, workflowText, setupLinks } from '../reader-setup.js';
-import { back } from './parts.js';
+import { back, n0, jobNames } from './parts.js';
 import { show, confirmSheet } from './sheets.js';
 import { edit } from './edit.js';
 
@@ -93,8 +95,9 @@ export function invoiceNote(ctx) {
 
 // ---------- choose, cut, look over, send ----------
 
-let work = null;     // the invoice being prepared: { pages: [{ canvas, top, bottom, bars, set, none }], at, step, shop, kind }
-const newPage = (canvas) => ({ canvas, top: 0, bottom: 1, bars: [], set: false, none: false, fromLast: false });
+let work = null;     // the invoice being prepared: { pages: [{ canvas, top, bottom, gaps, bars, none }], at, step, shop, kind }
+const uncut = () => ({ top: 0, bottom: 1, gaps: [], bars: [], none: false, fromLast: false });
+const newPage = (canvas) => ({ canvas, ...uncut() });
 
 // The cut for a shop is remembered on this device, as shares of the page, so the next invoice from
 // the same shop starts with it in place.
@@ -104,7 +107,7 @@ function remembered() {
 }
 function remember() {
   const all = remembered();
-  all[cutKey()] = work.pages.map((p) => ({ top: p.top, bottom: p.bottom, bars: p.bars, none: p.none }));
+  all[cutKey()] = work.pages.map((p) => ({ top: p.top, bottom: p.bottom, gaps: p.gaps, bars: p.bars, none: p.none }));
   store.setPref('cuts', JSON.stringify(all));
 }
 function useRemembered() {
@@ -113,8 +116,11 @@ function useRemembered() {
   if (Array.isArray(last)) {
     work.pages.forEach((p, i) => {
       const was = last[i];
-      if (!was || p.set || p.none || p.bars.length) return;
-      Object.assign(p, { top: was.top || 0, bottom: was.bottom || 1, bars: (was.bars || []).map((b) => ({ ...b })), none: !!was.none, set: !was.none, fromLast: true });
+      if (!was || anyCut(p) || p.none) return;
+      Object.assign(p, {
+        top: was.top || 0, bottom: was.bottom || 1, none: !!was.none, fromLast: true,
+        gaps: (was.gaps || []).map((g) => ({ ...g })), bars: (was.bars || []).map((b) => ({ ...b })),
+      });
       used = true;
     });
   }
@@ -181,7 +187,7 @@ export function invoice(ctx) {
       h('h1', null, some ? 'Add another page' : 'Read an invoice'),
       h('p', { class: 'sub' }, some
         ? `${pagesText(some)} so far. Choose the next page.`
-        : 'Choose the shop’s PDF, or take a picture of each page. Next you cut off the part that names the customer, and only what is left is sent.'),
+        : 'Choose the shop’s PDF, or take a picture of each page. Next you cut out whatever is personal, and only what is left is sent.'),
       h('label', { class: 'pick' }, input, h('b', null, 'Choose a PDF or pictures'), h('span', null, 'From your files, your photos or the camera')),
       busy, problem,
     ];
@@ -192,82 +198,150 @@ export function invoice(ctx) {
     const p = work.pages[work.at];
     const n = work.pages.length;
     const last = work.at === n - 1;
+    const SMALLEST = 0.008;       // the least a cut-out part can be, as a share of the page
     let mode = 'cut';
 
+    const slider = (label, cls, text) => h('div', { class: 'cutline ' + cls, role: 'slider', tabindex: '0', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': '100' }, text ? h('span', null, text) : null);
     const shadeTop = h('div', { class: 'off top' });
     const shadeBottom = h('div', { class: 'off' });
-    const lineTop = h('div', { class: 'cutline', role: 'slider', tabindex: '0', 'aria-label': 'Where the top is cut off', 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('span', null, 'Cut above here'));
-    const lineBottom = h('div', { class: 'cutline low', role: 'slider', tabindex: '0', 'aria-label': 'Where the bottom is cut off', 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('span', null, 'Cut below here'));
+    const lineTop = slider('Where the top is cut off', '', 'Cut above here');
+    const lineBottom = slider('Where the bottom is cut off', 'low', 'Cut below here');
+    const between = h('div');       // the parts cut out in between: a shade, two lines and a button each
     const covers = h('div');
-    const box = h('div', { class: 'page' }, p.canvas, shadeTop, shadeBottom, covers, lineTop, lineBottom);
-    const edge = h('canvas');
-    const none = h('input', { type: 'checkbox', checked: p.none, onchange: () => { p.none = none.checked; if (p.none) { p.top = 0; p.set = false; } place(); } });
+    const box = h('div', { class: 'page' }, p.canvas, shadeTop, shadeBottom, between, covers, lineTop, lineBottom);
+    const edges = h('div');
+    const none = h('input', { type: 'checkbox', checked: p.none, onchange: () => {
+      if (none.checked) Object.assign(p, uncut(), { none: true });
+      else p.none = false;
+      build();
+    } });
     const next = button(last ? 'Look it over' : 'Next page', () => (last ? go('look') : go('cut', work.at + 1)), 'btn main');
     const hint = h('p', { class: 'note' });
+    let parts = [];                 // what `between` holds, one per cut-out part
 
-    // The strip just under the cut, at twice the size: its left half, and under that its right half,
-    // so the whole width can be checked on a phone without scrolling sideways.
-    function drawEdge() {
+    const share = (e, axis) => {
+      const r = box.getBoundingClientRect();
+      return clamp(axis === 'x' ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height);
+    };
+    const touched = () => { p.none = false; p.fromLast = false; };
+    const snap = (y) => (y < 0.004 ? 0 : y > 0.996 ? 1 : y);
+    const setTop = (y) => { p.top = snap(Math.min(clamp(y), p.bottom - 0.05)); touched(); };
+    const setBottom = (y) => { p.bottom = snap(Math.max(clamp(y), p.top + 0.05)); touched(); };
+
+    // One strip of the kept picture, enlarged, as two pictures: its left half and its right half, so
+    // the whole width can be checked on a phone without scrolling sideways. `rows` are [from, to] in
+    // dots of the page; where there are two, a part was cut out between them.
+    function strip(rows) {
       const src = p.canvas;
-      const y = Math.round(src.height * p.top);
-      const tall = Math.max(1, Math.min(Math.round(src.height * 0.07), Math.round(src.height * (p.bottom - p.top))));
-      const strip = document.createElement('canvas');
-      strip.width = src.width;
-      strip.height = tall;
-      const s = strip.getContext('2d');
-      s.drawImage(src, 0, y, src.width, tall, 0, 0, src.width, tall);
-      s.fillStyle = '#000000';
-      for (const b of p.bars) s.fillRect(Math.floor(b.x * src.width), Math.floor(b.y * src.height) - y, Math.ceil(b.w * src.width), Math.ceil(b.h * src.height));
       const half = Math.ceil(src.width / 2);
-      const gap = 6;
-      edge.width = half;
-      edge.height = tall * 2 + gap;
-      const c = edge.getContext('2d');
-      c.fillStyle = '#808080';
-      c.fillRect(0, tall, half, gap);
-      c.drawImage(strip, 0, 0, half, tall, 0, 0, half, tall);
-      c.drawImage(strip, src.width - half, 0, half, tall, 0, tall + gap, half, tall);
+      const tall = rows.reduce((a, [s, e]) => a + (e - s), 0) + JOIN * (rows.length - 1);
+      return [0, src.width - half].map((x) => {
+        const out = document.createElement('canvas');
+        out.width = half;
+        out.height = Math.max(1, tall);
+        const c = out.getContext('2d');
+        c.fillStyle = '#ffffff';
+        c.fillRect(0, 0, out.width, out.height);
+        let y = 0;
+        rows.forEach(([s, e], i) => {
+          if (i) { drawJoin(c, 0, y, half); y += JOIN; }
+          drawPart(c, src, p.bars, { x, y: s, w: half, h: e - s }, 0, y);
+          y += e - s;
+        });
+        return out;
+      });
     }
+
+    // The kept picture around each cut, so the edge of every cut can be checked up close.
+    function drawEdges() {
+      const H = p.canvas.height;
+      const kept = keptParts(p).map(([s, e]) => [Math.round(s * H), Math.round(e * H)]).filter(([s, e]) => e > s);
+      const reach = Math.round(H * 0.035);
+      const views = [];
+      if (!kept.length) {
+        edges.replaceChildren(h('p', { class: 'problem' }, 'Nothing is left of this page. Move a line, or remove a cut.'));
+        return;
+      }
+      const first = kept[0];
+      const end = kept[kept.length - 1];
+      if (first[0] > 0) views.push(['The top of what is kept', [[first[0], Math.min(first[1], first[0] + 2 * reach)]]]);
+      for (let i = 1; i < kept.length; i += 1) {
+        views.push([kept.length > 2 ? `Join ${i}: where a part was cut out` : 'Where a part was cut out',
+          [[Math.max(kept[i - 1][0], kept[i - 1][1] - reach), kept[i - 1][1]], [kept[i][0], Math.min(kept[i][1], kept[i][0] + reach)]]]);
+      }
+      if (end[1] < H) views.push(['The bottom of what is kept', [[Math.max(end[0], end[1] - 2 * reach), end[1]]]]);
+      edges.replaceChildren(...(views.length
+        ? views.flatMap(([label, rows]) => {
+          const [left, right] = strip(rows);
+          return [h('p', { class: 'foot' }, label), h('div', { class: 'edge' }, left), h('div', { class: 'edge half' }, right)];
+        })
+        : [h('p', { class: 'foot' }, 'Nothing is cut yet.')]));
+    }
+
     const coverBox = (b, cls = 'cover') => {
       const el = h('button', { class: cls, type: 'button', 'aria-label': 'A covered spot. Press to remove it.' });
       Object.assign(el.style, { left: pct(b.x), top: pct(b.y), width: pct(b.w), height: pct(b.h) });
       return el;
     };
+
+    // Moves what is already on the page. Safe to call while a line is being dragged.
     function place() {
       shadeTop.style.height = pct(p.top);
       shadeBottom.style.top = pct(p.bottom);
       shadeBottom.style.height = pct(1 - p.bottom);
       lineTop.style.top = pct(p.top);
       lineBottom.style.top = pct(p.bottom);
+      lineTop.setAttribute('aria-valuenow', String(Math.round(p.top * 100)));
+      lineBottom.setAttribute('aria-valuenow', String(Math.round(p.bottom * 100)));
       // Each label sits on the side that is cut away, unless the line is at the very edge of the page.
       lineTop.classList.toggle('in', p.top < 0.06);
       lineBottom.classList.toggle('in', p.bottom > 0.94);
-      lineTop.setAttribute('aria-valuenow', String(Math.round(p.top * 100)));
-      lineBottom.setAttribute('aria-valuenow', String(Math.round(p.bottom * 100)));
-      covers.replaceChildren(...p.bars.map((b, i) => {
-        const el = coverBox(b);
-        el.addEventListener('click', () => { p.bars.splice(i, 1); place(); });
-        return el;
-      }));
+      parts.forEach(({ gap, shade, from, to, remove }) => {
+        shade.style.top = pct(gap.from);
+        shade.style.height = pct(gap.to - gap.from);
+        from.style.top = pct(gap.from);
+        to.style.top = pct(gap.to);
+        remove.style.top = pct((gap.from + gap.to) / 2);
+        from.setAttribute('aria-valuenow', String(Math.round(gap.from * 100)));
+        to.setAttribute('aria-valuenow', String(Math.round(gap.to * 100)));
+      });
+      const ready = anyCut(p) || p.none;
       none.checked = p.none;
-      next.disabled = !(p.set || p.none);
-      hint.textContent = p.set || p.none ? '' : 'Move the top line, or say there is nothing to cut on this page, to go on.';
+      next.disabled = !ready || !keptParts(p).length;
+      hint.textContent = ready ? '' : 'Cut or cover something, or say there is nothing to cut on this page, to go on.';
       hint.hidden = !hint.textContent;
-      drawEdge();
     }
 
-    const share = (e, axis) => {
-      const r = box.getBoundingClientRect();
-      return clamp(axis === 'x' ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height);
-    };
-    const setTop = (y) => { p.top = Math.min(clamp(y), p.bottom - 0.05); p.set = true; p.none = false; p.fromLast = false; };
-    const setBottom = (y) => { p.bottom = Math.max(clamp(y), p.top + 0.05); };
-    const dragLine = (el, set) => {
+    // Everything on the page, made again. Not while a line is being dragged: it would let go of it.
+    function build() {
+      parts = p.gaps.map((gap, i) => {
+        const part = {
+          gap,
+          shade: h('div', { class: 'off' }),
+          from: slider(`Where cut-out part ${i + 1} starts`, 'knob edge-a'),
+          to: slider(`Where cut-out part ${i + 1} ends`, 'knob edge-b'),
+          remove: h('button', { class: 'gap-x', type: 'button', onclick: () => { p.gaps.splice(p.gaps.indexOf(gap), 1); build(); } }, 'Remove this cut'),
+        };
+        dragLine(part.from, (y) => { gap.from = Math.min(clamp(y), gap.to - SMALLEST); touched(); }, () => gap.from);
+        dragLine(part.to, (y) => { gap.to = Math.max(clamp(y), gap.from + SMALLEST); touched(); }, () => gap.to);
+        return part;
+      });
+      between.replaceChildren(...parts.flatMap((x) => [x.shade, x.from, x.to, x.remove]));
+      covers.replaceChildren(...p.bars.map((b) => {
+        const el = coverBox(b);
+        el.addEventListener('click', () => { p.bars.splice(p.bars.indexOf(b), 1); build(); });
+        return el;
+      }));
+      place();
+      drawEdges();
+    }
+
+    function dragLine(el, set, get) {
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         el.setPointerCapture(e.pointerId);
         const move = (ev) => { set(share(ev, 'y')); place(); };
-        const stop = () => el.removeEventListener('pointermove', move);
+        const stop = () => { el.removeEventListener('pointermove', move); place(); drawEdges(); };
         el.addEventListener('pointermove', move);
         el.addEventListener('pointerup', stop, { once: true });
         el.addEventListener('pointercancel', stop, { once: true });
@@ -276,16 +350,17 @@ export function invoice(ctx) {
         const step = (e.shiftKey ? 0.02 : 0.004) * (e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0);
         if (!step) return;
         e.preventDefault();
-        set((el === lineTop ? p.top : p.bottom) + step);
+        set(get() + step);
         place();
+        drawEdges();
       });
-    };
-    dragLine(lineTop, setTop);
-    dragLine(lineBottom, setBottom);
+    }
+    dragLine(lineTop, setTop, () => p.top);
+    dragLine(lineBottom, setBottom, () => p.bottom);
 
     // Covering a spot: drag a box across it.
     box.addEventListener('pointerdown', (e) => {
-      if (mode !== 'cover' || e.target.closest('.cover, .cutline')) return;
+      if (mode !== 'cover' || e.target.closest('.cover, .cutline, .gap-x')) return;
       e.preventDefault();
       box.setPointerCapture(e.pointerId);
       const x0 = share(e, 'x');
@@ -302,8 +377,8 @@ export function invoice(ctx) {
       };
       const stop = () => {
         box.removeEventListener('pointermove', move);
-        if (rect && rect.w > 0.01 && rect.h > 0.004) p.bars.push(rect);
-        place();
+        if (rect && rect.w > 0.01 && rect.h > 0.004) { p.bars.push(rect); touched(); }
+        build();
       };
       box.addEventListener('pointermove', move);
       box.addEventListener('pointerup', stop, { once: true });
@@ -316,12 +391,27 @@ export function invoice(ctx) {
       mode = m;
       box.classList.toggle('covering', m === 'cover');
       seg.replaceChildren(
-        h('button', { type: 'button', 'aria-pressed': String(m === 'cut'), onclick: () => setMode('cut') }, 'Move the cut'),
+        h('button', { type: 'button', 'aria-pressed': String(m === 'cut'), onclick: () => setMode('cut') }, 'Move the cuts'),
         h('button', { type: 'button', 'aria-pressed': String(m === 'cover'), onclick: () => setMode('cover') }, 'Cover a spot'));
       modeHint.textContent = m === 'cut'
-        ? 'Drag the top line to just below the part that names the customer and the car. Everything above it is removed.'
+        ? 'Everything shaded is removed. Drag the top line down to cut off the top, the bottom line up to cut off the bottom. Press Cut out a part for anything in between, then drag its two lines around it. Do that as many times as you need.'
         : 'Drag across anything personal that is still showing. Tap a cover to take it off.';
     };
+
+    // A new cut-out part goes in the middle of what is on screen, so it is there to be dragged.
+    const bar = h('div', { class: 'cutbar' });
+    const addPart = () => {
+      const r = box.getBoundingClientRect();
+      const seenFrom = Math.max(r.top, bar.getBoundingClientRect().bottom);
+      const seenTo = Math.max(seenFrom, Math.min(r.bottom, window.innerHeight - 100));
+      const half = Math.max(0.02, 24 / r.height);
+      const middle = Math.min(1 - half, Math.max(half, ((seenFrom + seenTo) / 2 - r.top) / r.height));
+      p.gaps.push({ from: middle - half, to: middle + half });
+      touched();
+      setMode('cut');
+      build();
+    };
+    bar.append(seg, h('button', { class: 'btn', type: 'button', onclick: addPart }, 'Cut out a part'));
     setMode('cut');
 
     const shops = [...new Set(ctx.state.visits.map((v) => v.shop).filter(Boolean))].sort();
@@ -329,24 +419,24 @@ export function invoice(ctx) {
       h('label', { class: 'field' }, h('span', null, 'Where ', h('em', null, 'optional')),
         h('input', { type: 'text', autocomplete: 'off', list: 'cut-shops', value: work.shop, onchange: (e) => {
           work.shop = e.target.value;
-          if (useRemembered()) { ctx.toast('The cut from last time is filled in.'); paint(); }
+          if (useRemembered()) { ctx.toast('The cuts from last time are filled in.'); paint(); }
         } })),
       h('datalist', { id: 'cut-shops' }, shops.map((s) => h('option', { value: s }))),
     ] : null;
 
-    place();
+    build();
     return [
       h('button', { class: 'back', type: 'button', onclick: () => (work.at ? go('cut', work.at - 1) : startOver()) }, icon('back'), work.at ? 'Previous page' : 'Cancel'),
-      h('h1', null, n > 1 ? `Page ${work.at + 1} of ${n}` : 'Cut off the customer'),
+      h('h1', null, n > 1 ? `Page ${work.at + 1} of ${n}` : 'Cut out what is personal'),
       where,
-      p.fromLast ? h('p', { class: 'foot' }, 'The cut from last time is filled in. Check that it still fits this page.') : null,
-      seg, modeHint, box,
+      p.fromLast ? h('p', { class: 'foot' }, 'The cuts from last time are filled in. Check that they still fit this page.') : null,
+      bar, modeHint, box,
       h('label', { class: 'check' }, none, 'There is nothing to cut on this page'),
-      h('h2', { class: 'label' }, 'Just under the cut, enlarged: left half, then right half'),
-      h('div', { class: 'edge' }, edge),
-      h('p', { class: 'foot' }, 'Nothing of the customer’s name, address, phone, email, plate or VIN should show here.'),
+      h('h2', { class: 'label' }, 'Around each cut, enlarged'),
+      h('p', { class: 'foot first' }, 'Each one is shown as its left half, then its right half. The grey line is where a part was cut out. Nothing of the customer’s name, address, phone, email, member number, card, plate or VIN should show.'),
+      edges,
       h('div', { class: 'actions' },
-        button('Turn it', () => { p.canvas = turned(p.canvas); Object.assign(p, { top: 0, bottom: 1, bars: [], set: false, none: false, fromLast: false }); paint(); }),
+        button('Turn it', () => { p.canvas = turned(p.canvas); Object.assign(p, uncut()); paint(); }),
         button('Remove this page', () => { work.pages.splice(work.at, 1); if (!work.pages.length) work.step = 'pick'; work.at = Math.max(0, work.at - 1); paint(); }),
         last && n < MAX_PAGES ? button('Add another page', () => go('pick')) : null),
       hint,
@@ -442,13 +532,39 @@ export function pictureStrip(ctx, v) {
 
 // ---------- checking what the reader made of it ----------
 
+const inPlaceOf = new Map();      // reading id → the logged visit it is to take the place of ('' for none)
+
 export function check(ctx, id) {
   const v = ctx.state.toCheck.find((x) => x.id === id);
   if (!v) return h('div', null, back('Back', '#/add'), h('div', { class: 'empty' }, h('b', null, 'Nothing to check here'), 'It may have been kept or thrown away already.'));
   const said = v.reading || {};
+
+  // A visit may already be in the log without its cost: typed in, or brought over from a sheet,
+  // before the receipt was read. Keeping the reading then takes that visit's place.
+  const logged = alreadyLogged(v, ctx.state.visits);
+  if (!inPlaceOf.has(id)) inPlaceOf.set(id, logged.likely ? logged.likely.id : '');
+  const chosen = () => logged.near.find((x) => x.id === inPlaceOf.get(id)) || null;
+  const first = chosen();
+  const undated = said.date === 'sent';
+  const start = first ? {
+    ...v,
+    date: undated ? first.date : v.date,
+    miles: v.miles != null ? v.miles : first.miles,
+    shop: v.shop || first.shop || '',
+    note: v.note || first.note || '',
+  } : v;
+
   const remarks = [];
-  if (said.date === 'sent') remarks.push('No date could be read from the page, so the day it was sent is filled in. Change it to the day of the visit.');
-  if (v.miles == null) remarks.push('No mileage could be read. Type it in if you know it.');
+  if (undated) {
+    remarks.push(first
+      ? `No date could be read from the page, so the date of the visit already in your log (${D.mdy(first.date)}) is filled in.`
+      : 'No date could be read from the page, so the day it was sent is filled in. Change it to the day of the visit.');
+  }
+  if (v.miles == null) {
+    remarks.push(first && first.miles != null
+      ? `No mileage could be read, so the mileage of the visit already in your log (${n0(first.miles)}) is filled in.`
+      : 'No mileage could be read. Type it in if you know it.');
+  }
   remarks.push(...(said.checks || []));
   if ((said.unsure || []).length) remarks.push('The reader was not sure about: ' + said.unsure.join('; ') + '.');
 
@@ -459,14 +575,41 @@ export function check(ctx, id) {
     ctx.toast('Thrown away.');
     ctx.go('#/add', { replace: true });
   };
+  const hold = {};
+  const about = (x) => [D.recorded(x.date, x.approx), x.shop, jobNames(x), x.costPending ? 'cost to add' : C.visitTotal(x) ? C.money(C.visitTotal(x)) : 'no cost'].filter(Boolean).join(' · ');
+  const effect = h('div', { role: 'status' });
+  const tell = () => {
+    const c = chosen();
+    effect.replaceChildren(...(c ? [
+      h('p', { class: 'note' }, 'In your log: ', h('b', null, about(c))),
+      h('p', { class: 'note' }, 'Keeping this reading puts it in place of that visit, so the work is listed once. The older entry is removed.' + (c.pictures ? ' Its pictures are removed with it.' : '')),
+    ] : [h('p', { class: 'note' }, 'Keeping this reading adds it as a new visit. The ones already in your log stay as they are.')]));
+  };
+  const pick = h('select', { onchange: () => {
+    inPlaceOf.set(id, pick.value);
+    const c = chosen();
+    if (c) hold.fill({ date: undated ? c.date : null, miles: c.miles, shop: c.shop, note: c.note });
+    tell();
+  } }, h('option', { value: '' }, 'No, this is a new visit'), logged.near.map((x) => h('option', { value: x.id }, ['Yes: ' + D.recorded(x.date, x.approx), jobNames(x)].filter(Boolean).join(' · '))));
+  pick.value = inPlaceOf.get(id);
+  tell();
+  const same = logged.near.length ? h('div', { class: first ? 'panel soon' : 'panel' },
+    h('div', { class: 'kicker' }, first ? 'This looks like a visit already in your log' : 'Is this visit already in your log?'),
+    h('label', { class: 'field' }, h('span', null, 'Already logged?'), pick),
+    effect) : null;
+
   const top = [
     pictureStrip(ctx, v),
+    same,
     remarks.length
       ? h('div', { class: 'panel soon' }, h('div', { class: 'kicker' }, 'Look at these first'), h('ul', { class: 'remarks' }, remarks.map((t) => h('li', null, t))))
       : h('div', { class: 'panel' }, h('div', { class: 'kicker' }, 'The sums agree'), h('p', { class: 'note' }, 'Every line adds up to the total printed on the invoice. Check the date, the mileage and the items against the picture.')),
   ];
   return edit(ctx, id, {
-    visit: v, title: 'Check the reading', leave: '#/add', save: 'Keep this visit', saved: 'Kept.', top,
+    visit: start, title: 'Check the reading', leave: '#/add', save: 'Keep this visit', top, hold,
+    saved: () => (chosen() ? 'Kept, in place of the one that was there.' : 'Kept.'),
+    skip: () => inPlaceOf.get(id),
+    apply: (s, input, now) => saveInPlaceOf(s, input, inPlaceOf.get(id), now),
     extra: h('div', { class: 'actions' }, h('button', { class: 'btn quiet danger', type: 'button', onclick: discard }, 'Throw this reading away')),
   });
 }
@@ -505,6 +648,9 @@ export function readerSetup(ctx) {
       ? h('div', { class: 'panel' }, h('div', { class: 'kicker' }, 'Ready'), h('p', { class: 'note' }, 'The reader is set up in your private repository. Use the + button and choose Read an invoice. The steps below are only needed again if something is changed there.'))
       : h('p', { class: 'sub' }, 'Three things, done once. After that every device that syncs can send invoices.'),
     sent,
+    h('div', { class: 'panel soon' },
+      h('div', { class: 'kicker' }, 'If GitHub says “Page not found”'),
+      h('p', { class: 'note' }, 'The two GitHub pages below open only in a browser that is signed in to GitHub as the owner of your private repository. To anyone else GitHub shows “Page not found”, as if the repository were not there. An app on the Home Screen opens links in a browser of its own, which may not be signed in. If that happens, press Copy the link and paste it into the browser where you use GitHub, or follow the By hand steps.')),
     h('h2', { class: 'label' }, '1. A key from Google'),
     h('div', { class: 'panel' },
       h('p', { class: 'note' }, 'The reader needs a free key for Google’s AI service. If you already made one for another app, you can use the same one. Otherwise open the page below, sign in, and choose Create API key.'),
@@ -512,12 +658,13 @@ export function readerSetup(ctx) {
     h('h2', { class: 'label' }, '2. Save the key in your private repository'),
     h('div', { class: 'panel' },
       h('p', { class: 'note' }, 'The repository keeps the key as a secret: once saved, nobody can read it back, not even you. Open the page below. For Name, type exactly ', h('b', null, SECRET_NAME), '. For Secret, paste the key. Then choose Add secret.'),
-      h('div', { class: 'actions' }, out(links.secret, 'Open the new secret page'), copy(SECRET_NAME, 'Copy the name'))),
+      h('div', { class: 'actions' }, out(links.secret, 'Open the new secret page'), copy(links.secret, 'Copy the link'), copy(SECRET_NAME, 'Copy the name')),
+      h('p', { class: 'foot' }, 'By hand: open the repository on GitHub, then Settings, Secrets and variables, Actions, New repository secret.')),
     h('h2', { class: 'label' }, '3. Add the file that starts the reader'),
     h('div', { class: 'panel' },
       h('p', { class: 'note' }, 'This small file tells GitHub to run the reader whenever an invoice arrives. Open the page below: the name and the text should already be filled in. Choose Commit changes, then Commit changes again in the box that appears.'),
-      h('div', { class: 'actions' }, out(links.file, 'Open the new file page')),
-      h('p', { class: 'foot' }, 'If the name is empty, paste this: ', h('b', null, READER_FILE)),
+      h('div', { class: 'actions' }, out(links.file, 'Open the new file page'), copy(links.file, 'Copy the link')),
+      h('p', { class: 'foot' }, 'By hand: open the repository on GitHub, press Add file, then Create new file. Paste this as the name: ', h('b', null, READER_FILE), '. Paste the file’s text into the large box. Then Commit changes, twice.'),
       h('div', { class: 'actions' }, copy(READER_FILE, 'Copy the name'), copy(file, 'Copy the file’s text'))),
     h('h2', { class: 'label' }, 'Then'),
     h('div', { class: 'panel' }, checking, h('div', { class: 'actions' }, again)));

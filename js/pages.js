@@ -101,18 +101,77 @@ export function turned(page) {
   return out;
 }
 
+// ---------- cutting ----------
+// A cut is { top, bottom, gaps: [{ from, to }], bars: [{ x, y, w, h }] }. Everything above `top` and
+// below `bottom` is removed, and so is each gap in between. Each bar is a spot painted over. All of
+// them are shares of the whole page (0 to 1), which is also how a cut is remembered.
+
+const share = (n) => Math.min(1, Math.max(0, Number(n) || 0));
+
 /**
- * What is kept of a page: the part between `top` and `bottom`, with each of `bars` painted over.
- * All of them are shares of the whole page (0 to 1), which is also how a cut is remembered.
+ * The parts of a page that are kept, top to bottom, as [from, to] shares of its height. Gaps may
+ * overlap each other or run off the page. Pure.
  */
-export function cutPicture(page, { top = 0, bottom = 1, bars = [] }) {
-  const y0 = Math.round(page.height * top);
-  const y1 = Math.max(y0 + 1, Math.round(page.height * bottom));
-  const out = blank(page.width, y1 - y0);
-  const ctx = out.getContext('2d');
-  ctx.drawImage(page, 0, y0, page.width, y1 - y0, 0, 0, page.width, y1 - y0);
+export function keptParts({ top = 0, bottom = 1, gaps = [] } = {}) {
+  const lo = share(top);
+  const hi = Math.max(lo, share(bottom == null ? 1 : bottom));
+  let parts = [[lo, hi]];
+  for (const gap of gaps || []) {
+    const a = Math.min(share(gap.from), share(gap.to));
+    const b = Math.max(share(gap.from), share(gap.to));
+    if (!(b > a)) continue;
+    parts = parts.flatMap(([s, e]) => {
+      if (b <= s || a >= e) return [[s, e]];
+      const left = [];
+      if (a > s) left.push([s, a]);
+      if (b < e) left.push([b, e]);
+      return left;
+    });
+  }
+  return parts.filter(([s, e]) => e - s > 0.002);     // a sliver between two cuts is not worth keeping
+}
+
+/** Whether anything at all is cut off, cut out or covered. Pure. */
+export function anyCut({ top = 0, bottom = 1, gaps = [], bars = [] } = {}) {
+  return top > 0 || bottom < 1 || (gaps || []).length > 0 || (bars || []).length > 0;
+}
+
+/** How tall the grey line is that marks where a part was cut out from between two others. */
+export const JOIN = 6;
+
+/** One rectangle of a page drawn at (dx, dy), with the covered spots painted over. */
+export function drawPart(ctx, page, bars, { x, y, w, h }, dx, dy) {
+  if (w <= 0 || h <= 0) return;
+  ctx.drawImage(page, x, y, w, h, dx, dy, w, h);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(dx, dy, w, h);
+  ctx.clip();
   ctx.fillStyle = '#000000';
-  for (const b of bars) ctx.fillRect(Math.floor(b.x * page.width), Math.floor(b.y * page.height) - y0, Math.ceil(b.w * page.width), Math.ceil(b.h * page.height));
+  for (const b of bars || []) ctx.fillRect(dx + Math.floor(b.x * page.width) - x, dy + Math.floor(b.y * page.height) - y, Math.ceil(b.w * page.width), Math.ceil(b.h * page.height));
+  ctx.restore();
+}
+
+/** Draws the grey line that marks a join. */
+export function drawJoin(ctx, dx, dy, w) {
+  ctx.fillStyle = '#9a9a9a';
+  ctx.fillRect(dx, dy, w, JOIN);
+}
+
+/** What is kept of a page: its kept parts one under the other, with a grey line at each join. */
+export function cutPicture(page, cut) {
+  const rows = keptParts(cut).map(([s, e]) => [Math.round(s * page.height), Math.round(e * page.height)]).filter(([s, e]) => e > s);
+  const tall = rows.reduce((a, [s, e]) => a + (e - s), 0) + JOIN * Math.max(0, rows.length - 1);
+  const out = blank(page.width, Math.max(1, tall));
+  const ctx = out.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, out.width, out.height);
+  let y = 0;
+  rows.forEach(([s, e], i) => {
+    if (i) { drawJoin(ctx, 0, y, out.width); y += JOIN; }
+    drawPart(ctx, page, cut.bars, { x: 0, y: s, w: page.width, h: e - s }, 0, y);
+    y += e - s;
+  });
   return out;
 }
 

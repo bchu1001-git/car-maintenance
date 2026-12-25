@@ -44,7 +44,8 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
 - `js/invoice.js`: the reader's answer into a visit to check, with the sums compared against the
   totals printed on the page. Pure. `js/reader-setup.js`: the text of the file that starts the reader
   and the pages the owner is sent to. Pure. `js/pages.js`: a chosen file into page pictures, and a
-  page into its cut picture (device code: it draws on a canvas).
+  page into its cut picture (device code: it draws on a canvas; `keptParts` and `anyCut` in it are
+  pure and tested).
 - `robots/`: what GitHub runs inside the private repository. `reader.mjs` asks the AI service;
   `read-invoice.mjs` works through `inbox/`. They import the rules from `js/` as they are.
 - `vendor/pdfjs/`: Mozilla's pdf.js 6.5.438 (the legacy build, two files and its license), which opens
@@ -89,6 +90,14 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   `inbox/<id>/<n>.jpg` (sent in one commit), then the visit `visits/<id>.json` and its kept pictures
   `pictures/<id>/<n>.jpg`. The request file doubles as the record of a failure (`error`, `tries`).
   Pictures are removed with their visit. Nothing else under `inbox/` or `pictures/` is touched.
+- A cut is `{ top, bottom, gaps: [{ from, to }], bars }`, all as shares of the page. Everything above
+  `top`, below `bottom` and inside each gap is removed, the kept parts are joined with a grey line
+  between them, and each bar is painted black. `keptParts` in `js/pages.js` is the one place that
+  decides what is kept; the cut screen, the enlarged strips and the sent picture all use it.
+- A reading may be of a visit that is already in the log without its cost. `alreadyLogged` in
+  `js/invoice.js` finds it and `saveInPlaceOf` in `ops.js` swaps the two in one step. Only a visit
+  that is plainly waiting for its receipt (cost to add, or no cost on the same day) is offered
+  unasked; anything else is only listed, because replacing a full visit by mistake would lose it.
 - Only the cut picture leaves the device. The whole page lives in the cut screen's memory and nowhere
   else: never in IndexedDB, never in a file, never sent. Nothing personal from a real invoice goes into
   this folder, a test, a screenshot or a note. The reader is told not to copy personal details, and
@@ -128,14 +137,17 @@ To-dos in the ToDo app, the monthly email, and loading a saved copy back in.
 - Sync, publishing and offline use were tested against the pretend GitHub and in Chromium only. They
   have not been run against real GitHub, in Safari or on an iPhone until the owner sets it up.
 - Reading invoices was tested in Chromium against the pretend GitHub, with a made-up invoice as a PDF
-  and as pictures, and the robot's request was tried once against the real AI service. It has not run
-  as a GitHub Action, in Safari or on an iPhone (camera, photo orientation, pdf.js) until the owner
-  sets it up. If a PDF will not open, pictures of the pages are the way round it.
+  and as pictures. The owner then ran it for real once (2026-12-24): two photos of a receipt from his
+  iPhone, read by the GitHub Action. A PDF on an iPhone (pdf.js in Safari) has not been tried, and
+  neither have cutting out parts in between or replacing a logged visit, outside Chromium. If a PDF
+  will not open, pictures of the pages are the way round it.
 - A PDF needs a connection the first time one is opened (the library is not kept offline). A PDF
   whose fonts are not inside the file is drawn with the device's own fonts.
 - At most 8 pages go in one request. Each page is held as a picture 1,700 dots wide while it is cut,
   which is a lot of memory for an old phone at 8 pages.
-- The cut for a shop is remembered on the device it was made on, not synced.
+- The cuts for a shop are remembered on the device they were made on, not synced, and separately for
+  a PDF and for pictures. A photo is never framed the same way twice, so remembered cuts on a photo
+  are only a starting point.
 - A date printed in the part that is cut off cannot be read; the visit then gets the day it was sent
   and says so. A reading is only as good as the picture: every one must be checked before it is kept.
 - Once a device is connected, the private repository is the truth and `../records/` on the Mac is an

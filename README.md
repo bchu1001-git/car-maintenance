@@ -6,8 +6,9 @@ A small web app that tracks one car's maintenance: what was done, what it cost, 
 - **Log** holds every visit, with each job and its line items.
 - **Costs** adds it up by year and by item, and saves a spreadsheet file.
 - **Rules** for when each item is due can be changed per car.
-- **Invoices:** hand it the shop's PDF or pictures of each page, cut off the part that names the
-  customer, and it is read into a visit for you to check. Only the cut picture leaves the device.
+- **Invoices:** hand it the shop's PDF or pictures of each page, cut out the parts that are
+  personal (as many as there are), and it is read into a visit for you to check. Only the cut
+  picture leaves the device. A reading of a visit that is already in the log takes its place.
 - **Sync** keeps the records the same on every device, through a private GitHub repository of your own.
 - **Offline:** it opens and takes changes with no connection.
 

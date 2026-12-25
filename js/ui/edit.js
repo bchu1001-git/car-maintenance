@@ -42,8 +42,10 @@ function lineCents(l) {
 const jobCents = (j) => (j.lines ? j.lines.reduce((a, l) => a + lineCents(l), 0) : C.toCents(j.amountText) || 0);
 
 /**
- * `opts` is for a screen that reuses this form: { visit, title, leave, save, saved, top, extra }.
- * `visit` is the visit to start from when it is not one in the log.
+ * `opts` is for a screen that reuses this form: { visit, title, leave, save, saved, top, extra,
+ * apply, skip, hold }. `visit` is the visit to start from when it is not one in the log. `apply`
+ * saves in the screen's own way, `skip` names a visit that this one takes the place of, and `hold`
+ * is handed `fill`, which puts a date in and fills the mileage, the place and the note where empty.
  */
 export function edit(ctx, id, opts = {}) {
   const { state, today } = ctx;
@@ -56,6 +58,18 @@ export function edit(ctx, id, opts = {}) {
 
   const bind = (obj, key, props = {}) => h('input', { type: 'text', autocomplete: 'off', value: obj[key], oninput: (e) => { obj[key] = e.target.value; }, ...props });
   const money = (obj, key, props = {}) => h('span', { class: 'money' }, bind(obj, key, { inputmode: 'decimal', ...props }));
+  const dateIn = bind(draft, 'date', { type: 'date', max: today });
+  const milesIn = bind(draft, 'milesText', { inputmode: 'numeric' });
+  const shopIn = bind(draft, 'shop', { list: 'edit-shops' });
+  const noteIn = h('textarea', { value: draft.note, oninput: (e) => { draft.note = e.target.value; } });
+  if (opts.hold) {
+    opts.hold.fill = ({ date, miles, shop, note } = {}) => {
+      if (date) { draft.date = date; dateIn.value = date; }
+      if (miles != null && !draft.milesText.trim()) { draft.milesText = String(miles); milesIn.value = draft.milesText; }
+      if (shop && !draft.shop.trim()) { draft.shop = shop; shopIn.value = shop; }
+      if (note && !draft.note.trim()) { draft.note = note; noteIn.value = note; }
+    };
+  }
   const field = (label, control, optional) => h('label', { class: 'field' }, h('span', null, label, optional ? [' ', h('em', null, 'optional')] : null), control);
 
   const jobsBox = h('div');
@@ -167,15 +181,17 @@ export function edit(ctx, id, opts = {}) {
     let input;
     try { input = build(); } catch (err) { if (err instanceof Problem) return say(err.message); throw err; }
     // Compare with every other reading, not with this visit's own earlier mileage.
-    const others = old ? { ...state, visits: state.visits.filter((v) => v.id !== old.id) } : state;
+    const skip = new Set([old && old.id, opts.skip && opts.skip()].filter(Boolean));
+    const others = skip.size ? { ...state, visits: state.visits.filter((v) => !skip.has(v.id)) } : state;
     const last = M.odometer(others, today).last;
     const changed = !old || old.miles !== input.miles;
     if (input.miles != null && changed && last && input.date >= last.date && agreed !== input.miles) {
       const c = checkReading(others, input.miles, input.date);
       if (c.ask === 'lower') { agreed = input.miles; return say(`That mileage is lower than your last reading (${n0(c.last.miles)} on ${D.near(c.last.date, today)}). Press Save again to keep it.`); }
     }
-    await ctx.apply((s) => saveVisit(s, input, ctx.now()));
-    ctx.toast(opts.saved || 'Saved.');
+    const said = typeof opts.saved === 'function' ? opts.saved() : opts.saved;
+    await ctx.apply((s) => (opts.apply ? opts.apply(s, input, ctx.now()) : saveVisit(s, input, ctx.now())));
+    ctx.toast(said || 'Saved.');
     ctx.go('#/visit/' + input.id, { replace: true });
   };
 
@@ -185,9 +201,9 @@ export function edit(ctx, id, opts = {}) {
     h('h1', null, opts.title || (old ? 'Edit visit' : 'Type in a visit')),
     opts.top || null,
     h('div', { class: 'pair' },
-      field('Date', bind(draft, 'date', { type: 'date', max: today })),
-      field('Miles', bind(draft, 'milesText', { inputmode: 'numeric' }), true)),
-    field('Where', bind(draft, 'shop', { list: 'edit-shops' }), true),
+      field('Date', dateIn),
+      field('Miles', milesIn, true)),
+    field('Where', shopIn, true),
     h('datalist', { id: 'edit-shops' }, shops.map((s) => h('option', { value: s }))),
     jobsBox,
     h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => { draft.jobs.push(newJob()); drawJobs(); } }, 'Add another job')),
@@ -196,7 +212,7 @@ export function edit(ctx, id, opts = {}) {
       field('Tax', money(draft, 'taxText'), true)),
     h('div', { class: 'sum total' }, h('span', null, 'Total'), totalOut),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: draft.costPending, onchange: (e) => { draft.costPending = e.target.checked; } }), 'The cost is still to come'),
-    field('Note', h('textarea', { value: draft.note, oninput: (e) => { draft.note = e.target.value; } }), true),
+    field('Note', noteIn, true),
     problem,
     h('div', { class: 'actions' },
       h('a', { class: 'btn', href: leave }, 'Cancel'),

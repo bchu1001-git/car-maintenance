@@ -14,7 +14,7 @@ const REVISION = '2026-05-20';
 export class ReadError extends Error {}
 
 export const INSTRUCTION = [
-  'You are reading pictures of a car repair invoice, or of a receipt for parts or tires, to make a record of what was done and what it cost. The part of the page where the customer and the vehicle are named was cut off before the pictures reached you, and some spots are covered with black bars. Do not guess at what was cut off or covered. When there is more than one picture, they are the pages of one invoice, in order.',
+  'You are reading pictures of a car repair invoice, or of a receipt for parts or tires, to make a record of what was done and what it cost. The parts of the page where the customer and the vehicle are named were cut out before the pictures reached you: a plain grey line across a picture marks where a part was cut out and the rest was joined together, and some spots are covered with black bars. Do not guess at what was cut out or covered. When there is more than one picture, they are the pages of one invoice, in order.',
   '',
   'Copy what is printed. Do not invent a line, an amount or a part number. Amounts are in dollars, as numbers. Read every digit from the picture itself, and take each amount from its own row. A discount is a negative amount.',
   '',
