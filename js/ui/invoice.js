@@ -532,7 +532,7 @@ export function pictureStrip(ctx, v) {
 
 // ---------- checking what the reader made of it ----------
 
-const inPlaceOf = new Map();      // reading id → the logged visit it is to take the place of ('' for none)
+const inPlaceOf = new Map();      // reading id → the logged visit it takes the place of, '' for none, '?' for not said yet
 
 export function check(ctx, id) {
   const v = ctx.state.toCheck.find((x) => x.id === id);
@@ -542,7 +542,7 @@ export function check(ctx, id) {
   // A visit may already be in the log without its cost: typed in, or brought over from a sheet,
   // before the receipt was read. Keeping the reading then takes that visit's place.
   const logged = alreadyLogged(v, ctx.state.visits);
-  if (!inPlaceOf.has(id)) inPlaceOf.set(id, logged.likely ? logged.likely.id : '');
+  if (!inPlaceOf.has(id)) inPlaceOf.set(id, logged.likely ? logged.likely.id : logged.ask ? '?' : '');
   const chosen = () => logged.near.find((x) => x.id === inPlaceOf.get(id)) || null;
   const first = chosen();
   const undated = said.date === 'sent';
@@ -578,23 +578,32 @@ export function check(ctx, id) {
   const hold = {};
   const about = (x) => [D.recorded(x.date, x.approx), x.shop, jobNames(x), x.costPending ? 'cost to add' : C.visitTotal(x) ? C.money(C.visitTotal(x)) : 'no cost'].filter(Boolean).join(' · ');
   const effect = h('div', { role: 'status' });
+  const waitingOnes = logged.near.filter((x) => x.costPending);
   const tell = () => {
     const c = chosen();
+    const said = inPlaceOf.get(id);
     effect.replaceChildren(...(c ? [
       h('p', { class: 'note' }, 'In your log: ', h('b', null, about(c))),
       h('p', { class: 'note' }, 'Keeping this reading puts it in place of that visit, so the work is listed once. The older entry is removed.' + (c.pictures ? ' Its pictures are removed with it.' : '')),
-    ] : [h('p', { class: 'note' }, 'Keeping this reading adds it as a new visit. The ones already in your log stay as they are.')]));
+      !undated && c.date !== v.date ? h('p', { class: 'note' }, `Its date in your log is ${D.mdy(c.date)}, and the reading says ${D.mdy(v.date)}. The date below is the reading’s: check which is right.`) : null,
+    ] : said === '?' ? [
+      h('p', { class: 'note' }, 'Still waiting for its cost in your log: ', h('b', null, waitingOnes.map(about).join('; '))),
+      h('p', { class: 'note' }, 'If this is its receipt, choose Yes, so the work is not listed twice. If it is something else, choose No.'),
+    ] : [h('p', { class: 'note' }, 'Keeping this reading adds it as a new visit. The ones already in your log stay as they are.')]).filter(Boolean));
   };
   const pick = h('select', { onchange: () => {
     inPlaceOf.set(id, pick.value);
     const c = chosen();
     if (c) hold.fill({ date: undated ? c.date : null, miles: c.miles, shop: c.shop, note: c.note });
     tell();
-  } }, h('option', { value: '' }, 'No, this is a new visit'), logged.near.map((x) => h('option', { value: x.id }, ['Yes: ' + D.recorded(x.date, x.approx), jobNames(x)].filter(Boolean).join(' · '))));
+  } },
+  logged.ask ? h('option', { value: '?' }, 'Choose one') : null,
+  h('option', { value: '' }, 'No, this is a new visit'),
+  logged.near.map((x) => h('option', { value: x.id }, ['Yes: ' + D.recorded(x.date, x.approx), jobNames(x)].filter(Boolean).join(' · '))));
   pick.value = inPlaceOf.get(id);
   tell();
-  const same = logged.near.length ? h('div', { class: first ? 'panel soon' : 'panel' },
-    h('div', { class: 'kicker' }, first ? 'This looks like a visit already in your log' : 'Is this visit already in your log?'),
+  const same = logged.near.length ? h('div', { class: first || logged.ask ? 'panel soon' : 'panel' },
+    h('div', { class: 'kicker' }, first ? 'This looks like a visit already in your log' : logged.ask ? 'Is this the receipt for a visit already in your log?' : 'Is this visit already in your log?'),
     h('label', { class: 'field' }, h('span', null, 'Already logged?'), pick),
     effect) : null;
 
@@ -608,8 +617,9 @@ export function check(ctx, id) {
   return edit(ctx, id, {
     visit: start, title: 'Check the reading', leave: '#/add', save: 'Keep this visit', top, hold,
     saved: () => (chosen() ? 'Kept, in place of the one that was there.' : 'Kept.'),
-    skip: () => inPlaceOf.get(id),
-    apply: (s, input, now) => saveInPlaceOf(s, input, inPlaceOf.get(id), now),
+    skip: () => (chosen() || {}).id,
+    refuse: () => (inPlaceOf.get(id) === '?' ? 'First say, in the box at the top, whether this is a visit already in your log.' : ''),
+    apply: (s, input, now) => saveInPlaceOf(s, input, (chosen() || {}).id, now),
     extra: h('div', { class: 'actions' }, h('button', { class: 'btn quiet danger', type: 'button', onclick: discard }, 'Throw this reading away')),
   });
 }

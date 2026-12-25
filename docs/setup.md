@@ -145,7 +145,8 @@ scripts/publish.sh "Read invoices from a PDF or pictures"
 ```
 
 Paste the publishing key when it asks. A minute later the app on the phone shows **A new version is
-ready**; press **Reload**. (If it does not, close the app and open it again.)
+ready**; press **Reload**. (If it does not, close the app and open it again. The last line of
+**Settings** shows the version that is running.)
 
 ### 8b. Get a key for the reader
 
@@ -258,16 +259,26 @@ or one brought over from a spreadsheet, before the receipt was read. The check s
 and **Keep this visit** puts the reading in that visit's place, so the work is listed once; a
 mileage or place the receipt does not show is taken from the older entry. Choose **No, this is a new
 visit** to keep both. The app only suggests **Yes** by itself for a visit that is marked **cost to
-add**, or one on the same day with no cost. Any other visit within 45 days is in the list for you to
-choose.
+add**, or one on the same day with no cost, and only when the reading is for the same item or the
+same place. Any other visit within 45 days is in the list for you to choose. When a visit is marked
+**cost to add** and the app cannot tell whether this is its receipt, it asks, and **Keep this visit**
+waits until you have chosen **Yes** or **No**.
+
+**What the app tidies in a reading.** The rows for one item become one job, a discount goes into the
+job it was taken off, and a fee or tax that was read twice (as a row and again as a total) is counted
+once. Each time it does that last one, it says so under **Look at these first**, because the total is
+then worth a second look.
 
 ## After that
 
 - **Syncing is automatic.** The app syncs when it opens, a few seconds after a change, when you leave
   it, and when the connection comes back. **Sync now** in Settings does it at once.
 - **It works offline.** Changes made with no connection are sent the next time there is one.
-- **A new version** arrives by itself after you publish. The app shows **A new version is ready.**
-  with a **Reload** button.
+- **A new version** arrives a minute or two after you publish. The app looks for one each time you
+  open it or come back to it. If you have only just opened it, it reloads by itself; if you are in
+  the middle of something, it shows **A new version is ready.** with a **Reload** button, which stays
+  until you press it. To see which version is running, open **Settings** and look at the last line,
+  **Version**. It is the date and time of the publish, in UTC (for example `20261225-023612`).
 - **To publish a change later**, run `scripts/publish.sh "What changed"` in `~/Documents/Car/app`.
 - **The key lives only on the device.** It is never in a saved copy, never in the repository and
   never in the code.

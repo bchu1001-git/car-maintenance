@@ -183,7 +183,7 @@ test('a visit on the same day with no cost at all counts as waiting; an older fr
 test('a reading is never matched with itself or with another unchecked reading', () => {
   const self = readingOf('2026-12-24', ['tires']);
   const another = { ...readingOf('2026-12-24', ['tires']), id: 'vreading0002' };
-  assert.deepEqual(alreadyLogged(self, [self, another]), { near: [], likely: null });
+  assert.deepEqual(alreadyLogged(self, [self, another]), { near: [], likely: null, ask: false });
 });
 
 test('keeping a reading in place of a logged visit leaves one visit and remembers the removal', () => {
@@ -220,4 +220,126 @@ test('a visit from before the car was bought stays marked that way when a readin
   const v = saveInPlaceOf(records([old]), input, 'vold00000001', NOW).visits[0];
   assert.equal(v.owned, false);
   assert.equal(v.approx, 'month');
+});
+
+// ---------- a receipt whose rows come back split up, or read twice ----------
+
+const row = (kind, description, quantity, unit_price, amount, part_number = '') => ({ kind, part_number, description, quantity, unit_price, amount });
+const tireReceipt = (over = {}) => ({
+  jobs: [
+    { item: 'Tires', title: 'TIRES', report: '', printed_total: null, lines: [
+      row('part', 'ALL SEASON TIRE 225/65R17', 4, 189.99, 759.96, '12345'),
+      row('labor', 'INSTALLATION', 4, 21.99, 87.96),
+      row('other', 'TIRE DISPOSAL FEE', 4, 2.25, 9),
+    ] },
+    { item: 'Other', title: 'DISCOUNT', report: '', printed_total: null, lines: [row('other', 'INSTANT SAVINGS', null, null, -150)] },
+  ],
+  notes: [], unsure: [], date: '2026-12-24', odometer: null,
+  totals: { labor: null, parts: null, sublet: null, fees: 9, subtotal: 706.92, tax: 42.42, total: 749.34 },
+  ...over,
+});
+const late = (r) => from(r, { sentOn: '2026-12-24' });
+
+test('a fee printed once but read twice, as a line and as fees, is counted once', () => {
+  const { visit: v } = late(tireReceipt());
+  assert.equal(v.fees, undefined);
+  assert.equal(v.tax, 4242);
+  assert.equal(visitTotal(v), 74934);                                  // the total printed on the receipt
+  assert.equal(v.reading.checks.length, 1);
+  assert.match(v.reading.checks[0], /\$9\.00 of fees was read twice/);
+  assert.ok(v.jobs[0].lines.some((l) => l.text === 'TIRE DISPOSAL FEE' && l.amount === 900));      // the line stays
+});
+
+test('with no total to go by, a fee line of exactly that amount settles it', () => {
+  const r = tireReceipt();
+  r.totals = { ...r.totals, subtotal: null, total: null };
+  const { visit: v } = late(r);
+  assert.equal(v.fees, undefined);
+  assert.ok(v.reading.checks.some((c) => /read twice/.test(c)));
+});
+
+test('fees that stand only in the totals box are kept', () => {
+  const r = tireReceipt();
+  r.jobs[0].lines.pop();                                               // no disposal line among the items
+  r.totals = { ...r.totals, subtotal: 706.92, total: 749.34 };
+  const { visit: v } = late(r);
+  assert.equal(v.fees, 900);
+  assert.equal(visitTotal(v), 74934);
+  assert.deepEqual(v.reading.checks, []);
+});
+
+test('tax read twice keeps its own place and loses the line that repeats it', () => {
+  const r = tireReceipt();
+  r.totals = { ...r.totals, fees: null };
+  r.jobs[0].lines.push(row('other', 'SALES TAX', null, null, 42.42));
+  const { visit: v } = late(r);
+  assert.equal(v.tax, 4242);
+  assert.ok(!v.jobs[0].lines.some((l) => /tax/i.test(l.text)));
+  assert.equal(visitTotal(v), 74934);
+  assert.ok(v.reading.checks.some((c) => /tax was read twice/.test(c)));
+});
+
+test('a discount read as a job of its own goes into the job it was taken off', () => {
+  const { visit: v } = late(tireReceipt());
+  assert.deepEqual(v.jobs.map((j) => j.item), ['tires']);
+  assert.deepEqual(v.jobs[0].lines.map((l) => l.amount), [75996, 8796, 900, -15000]);
+});
+
+test('rows for one item that come back as several jobs are one job, in the order printed', () => {
+  const r = tireReceipt();
+  r.jobs = [
+    { item: 'Tires', title: 'TIRES', report: '', printed_total: null, lines: [r.jobs[0].lines[0]] },
+    { item: 'Tires', title: 'FITTING', report: '', printed_total: null, lines: [r.jobs[0].lines[1], r.jobs[0].lines[2]] },
+    { item: 'Tires', title: 'DISCOUNT', report: '', printed_total: null, lines: r.jobs[1].lines },
+  ];
+  const { visit: v } = late(r);
+  assert.equal(v.jobs.length, 1);
+  assert.equal(v.jobs[0].lines.length, 4);
+  assert.equal(v.jobs[0].note, 'TIRES · FITTING · DISCOUNT');
+  assert.equal(visitTotal(v), 74934);
+});
+
+test('a discount stays a job of its own when it is not clear which job it belongs to', () => {
+  const r = tireReceipt();
+  r.jobs.splice(1, 0, { item: 'Alignment', title: 'ALIGNMENT', report: '', printed_total: null, lines: [row('labor', 'FOUR WHEEL ALIGNMENT', 1, 100, 100)] });
+  r.totals = { ...r.totals, fees: null, subtotal: null, tax: null, total: 806.92 };
+  const { visit: v } = late(r);
+  assert.deepEqual(v.jobs.map((j) => j.item), ['tires', 'alignment', 'other']);
+  assert.equal(visitTotal(v), 80692);
+});
+
+test('two jobs filed under Other are left apart', () => {
+  const r = { ...tireReceipt(), jobs: [
+    { item: 'Other', title: 'MIRROR', report: '', printed_total: null, lines: [row('part', 'MIRROR GLASS', 1, 40, 40)] },
+    { item: 'Other', title: 'KEY', report: '', printed_total: null, lines: [row('part', 'KEY BATTERY', 1, 6, 6)] },
+  ], totals: { labor: null, parts: null, sublet: null, fees: null, subtotal: null, tax: null, total: 46 } };
+  assert.equal(late(r).visit.jobs.length, 2);
+});
+
+test('a visit waiting for its cost is a candidate whatever its date, and the owner is asked when nothing ties it to the reading', () => {
+  const placeholder = { ...visit('2026-12-24', 81759, ['tires']), id: 'vold00000001', shop: 'Tire Barn', costPending: true };
+  // The date on the receipt was misread by two years: the same work still finds it.
+  const misdated = alreadyLogged(readingOf('2024-12-26', ['tires'], { shop: '' }), [placeholder]);
+  assert.equal(misdated.likely.id, 'vold00000001');
+  assert.equal(misdated.ask, false);
+  // A different item and no place given: it is listed, nothing is assumed, and the owner must say.
+  const unsure = alreadyLogged(readingOf('2026-12-24', ['rotation'], { shop: '' }), [placeholder]);
+  assert.equal(unsure.likely, null);
+  assert.equal(unsure.ask, true);
+  assert.deepEqual(unsure.near.map((v) => v.id), ['vold00000001']);
+  // Far away in time and only the place in common is not enough to assume.
+  assert.equal(alreadyLogged(readingOf('2025-03-01', ['battery'], { shop: 'Tire Barn' }), [placeholder]).likely, null);
+});
+
+test('the place matches when one name is the longer form of the other', () => {
+  const placeholder = { ...visit('2026-12-24', 81759, ['tires']), id: 'vold00000001', shop: 'Tire Barn', costPending: true };
+  assert.equal(alreadyLogged(readingOf('2026-12-24', ['other'], { shop: 'Tire Barn #482, Anytown' }), [placeholder]).likely.id, 'vold00000001');
+  assert.equal(alreadyLogged(readingOf('2026-12-24', ['other'], { shop: 'tire-barn' }), [placeholder]).likely.id, 'vold00000001');
+  assert.equal(alreadyLogged(readingOf('2026-12-24', ['other'], { shop: 'Corner Garage' }), [placeholder]).likely, null);
+});
+
+test('with nothing waiting for a cost, nobody is asked', () => {
+  const full = { ...visit('2026-12-22', 81721, [{ item: 'oil', amount: 8900 }]), id: 'vold00000002' };
+  const found = alreadyLogged(readingOf('2026-12-24', ['tires']), [full]);
+  assert.deepEqual([found.likely, found.ask, found.near.length], [null, false, 1]);
 });

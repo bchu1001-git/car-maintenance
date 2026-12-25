@@ -75,9 +75,34 @@ function keepOffline() {
   const testing = new URLSearchParams(location.search).has('sw');
   if (!('serviceWorker' in navigator) || (location.protocol !== 'https:' && !testing)) return;
   const hadOne = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const busy = () => route().form || anyOpen();          // something typed, or a page being cut, would be lost
+  let ready = false;                                      // a newer version has arrived; this page is still the old one
+  let seen = Date.now();                                  // when the app last came into view
+
+  // A phone keeps an app from the Home Screen running for days, and a running page never looks for a
+  // newer version by itself. So look each time the app comes back into view, and every half hour.
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    const look = () => { if (document.visibilityState === 'visible' && navigator.onLine !== false) reg.update().catch(() => {}); };
+    document.addEventListener('visibilitychange', look);
+    setInterval(look, 30 * 60 * 1000);
+  }).catch(() => {});
+
+  // The newer version is used from the next load. Reload at once when the app has only just been
+  // opened and nothing would be lost; otherwise say so, keep saying so, and reload when it is put away.
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hadOne) toast('A new version is ready.', { label: 'Reload', run: () => location.reload() });
+    if (!hadOne) return;
+    ready = true;
+    if (!busy() && Date.now() - seen < 20000) return location.reload();
+    if (!document.querySelector('.newer')) {
+      document.body.append(h('div', { class: 'newer', role: 'status' }, 'A new version is ready.',
+        h('button', { type: 'button', onclick: () => location.reload() }, 'Reload')));
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { seen = Date.now(); return; }
+    if (!ready || busy()) return;
+    // Put away: let a sync that is on its way finish, then load the newer version unseen.
+    setTimeout(() => settled(8000).then(() => { if (document.visibilityState === 'hidden' && !busy()) location.reload(); }), 300);
   });
 }
 

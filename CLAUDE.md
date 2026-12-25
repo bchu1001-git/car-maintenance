@@ -98,6 +98,17 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   `js/invoice.js` finds it and `saveInPlaceOf` in `ops.js` swaps the two in one step. Only a visit
   that is plainly waiting for its receipt (cost to add, or no cost on the same day) is offered
   unasked; anything else is only listed, because replacing a full visit by mistake would lose it.
+  When a visit is waiting for its cost and nothing ties the reading to it, the check screen makes the
+  owner say Yes or No before the reading can be kept (`ask`).
+- `visitFromReading` tidies what the reader returns, because the reader is not consistent: one job per
+  item (Other excepted), a discount-only job folded into the one job that was charged, and a fee or
+  tax given twice (as a line and as a total) counted once, settled by the printed total. Each such
+  fix is a line in `reading.checks`. The instruction in `robots/reader.mjs` asks for the same thing,
+  but the code must not rely on it.
+- A running page never looks for a newer version by itself, and a phone keeps a Home Screen app alive
+  for days. `keepOffline` in `main.js` therefore asks for an update each time the app comes into
+  view, reloads at once if it has just been opened and no form or sheet is open, reloads when the app
+  is put away, and otherwise keeps a Reload bar on screen. Settings shows the version that is running.
 - Only the cut picture leaves the device. The whole page lives in the cut screen's memory and nowhere
   else: never in IndexedDB, never in a file, never sent. Nothing personal from a real invoice goes into
   this folder, a test, a screenshot or a note. The reader is told not to copy personal details, and

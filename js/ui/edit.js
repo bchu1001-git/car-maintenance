@@ -43,9 +43,10 @@ const jobCents = (j) => (j.lines ? j.lines.reduce((a, l) => a + lineCents(l), 0)
 
 /**
  * `opts` is for a screen that reuses this form: { visit, title, leave, save, saved, top, extra,
- * apply, skip, hold }. `visit` is the visit to start from when it is not one in the log. `apply`
+ * apply, skip, hold, refuse }. `visit` is the visit to start from when it is not one in the log. `apply`
  * saves in the screen's own way, `skip` names a visit that this one takes the place of, and `hold`
  * is handed `fill`, which puts a date in and fills the mileage, the place and the note where empty.
+ * `refuse` returns a sentence when the screen is not ready for the visit to be saved, or nothing.
  */
 export function edit(ctx, id, opts = {}) {
   const { state, today } = ctx;
@@ -179,6 +180,8 @@ export function edit(ctx, id, opts = {}) {
   const submit = async (e) => {
     e.preventDefault();
     let input;
+    const no = opts.refuse && opts.refuse();
+    if (no) return say(no);
     try { input = build(); } catch (err) { if (err instanceof Problem) return say(err.message); throw err; }
     // Compare with every other reading, not with this visit's own earlier mileage.
     const skip = new Set([old && old.id, opts.skip && opts.skip()].filter(Boolean));
