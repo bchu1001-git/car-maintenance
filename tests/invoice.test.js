@@ -167,11 +167,23 @@ test('the receipt may be read days later, and the place alone is enough for a vi
   assert.equal(alreadyLogged(readingOf('2026-12-24', ['other']), [placeholder]).near.length, 1);      // still listed, to choose by hand
 });
 
-test('a full visit is never offered unasked, only listed', () => {
+test('a full visit is never offered unasked, but one on the same day for the same work makes the app ask', () => {
   const full = { ...visit('2026-12-24', 81759, [{ item: 'tires', amount: 80000 }]), id: 'vold00000001', shop: 'Tire Barn' };
   const found = alreadyLogged(readingOf('2026-12-24', ['tires'], { shop: 'Tire Barn' }), [full]);
   assert.equal(found.likely, null);
   assert.deepEqual(found.near.map((v) => v.id), ['vold00000001']);
+  assert.equal(found.ask, true);                                       // the cost was typed in by hand before the receipt was read
+  assert.deepEqual(found.doubt.map((v) => v.id), ['vold00000001']);
+});
+
+test('a full visit is asked about when the total is the same, and not when it is days away or shares nothing', () => {
+  const full = { ...visit('2026-12-24', 81759, [{ item: 'other', amount: 75296 }]), id: 'vold00000001', shop: 'Somewhere' };
+  const priced = (date, items) => ({ ...readingOf(date, [], { shop: '' }), jobs: items });
+  assert.equal(alreadyLogged(priced('2026-12-25', [{ item: 'tires', amount: 75296 }]), [full]).ask, true);       // same total, a day apart
+  assert.equal(alreadyLogged(priced('2026-12-24', [{ item: 'tires', amount: 5000 }]), [full]).ask, false);       // same day, nothing in common
+  const week = { ...full, date: '2026-12-10', jobs: [{ item: 'tires', amount: 75296 }] };
+  assert.equal(alreadyLogged(priced('2026-12-24', [{ item: 'tires', amount: 75296 }]), [week]).ask, false);      // two weeks apart: only listed
+  assert.equal(alreadyLogged(priced('2026-12-24', [{ item: 'tires', amount: 75296 }]), [week]).near.length, 1);
 });
 
 test('a visit on the same day with no cost at all counts as waiting; an older free one does not', () => {
@@ -183,7 +195,7 @@ test('a visit on the same day with no cost at all counts as waiting; an older fr
 test('a reading is never matched with itself or with another unchecked reading', () => {
   const self = readingOf('2026-12-24', ['tires']);
   const another = { ...readingOf('2026-12-24', ['tires']), id: 'vreading0002' };
-  assert.deepEqual(alreadyLogged(self, [self, another]), { near: [], likely: null, ask: false });
+  assert.deepEqual(alreadyLogged(self, [self, another]), { near: [], likely: null, doubt: [], ask: false });
 });
 
 test('keeping a reading in place of a logged visit leaves one visit and remembers the removal', () => {

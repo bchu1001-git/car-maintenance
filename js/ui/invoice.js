@@ -578,17 +578,17 @@ export function check(ctx, id) {
   const hold = {};
   const about = (x) => [D.recorded(x.date, x.approx), x.shop, jobNames(x), x.costPending ? 'cost to add' : C.visitTotal(x) ? C.money(C.visitTotal(x)) : 'no cost'].filter(Boolean).join(' · ');
   const effect = h('div', { role: 'status' });
-  const waitingOnes = logged.near.filter((x) => x.costPending);
   const tell = () => {
     const c = chosen();
     const said = inPlaceOf.get(id);
     effect.replaceChildren(...(c ? [
       h('p', { class: 'note' }, 'In your log: ', h('b', null, about(c))),
-      h('p', { class: 'note' }, 'Keeping this reading puts it in place of that visit, so the work is listed once. The older entry is removed.' + (c.pictures ? ' Its pictures are removed with it.' : '')),
+      h('p', { class: 'note' }, 'Keeping this reading puts it in place of that visit, so the work is listed once. The older entry is removed.'
+        + (C.visitTotal(c) ? ' The costs and notes typed into it are replaced by the reading’s.' : '') + (c.pictures ? ' Its pictures are removed with it.' : '')),
       !undated && c.date !== v.date ? h('p', { class: 'note' }, `Its date in your log is ${D.mdy(c.date)}, and the reading says ${D.mdy(v.date)}. The date below is the reading’s: check which is right.`) : null,
     ] : said === '?' ? [
-      h('p', { class: 'note' }, 'Still waiting for its cost in your log: ', h('b', null, waitingOnes.map(about).join('; '))),
-      h('p', { class: 'note' }, 'If this is its receipt, choose Yes, so the work is not listed twice. If it is something else, choose No.'),
+      h('p', { class: 'note' }, 'In your log already: ', h('b', null, logged.doubt.map(about).join('; '))),
+      h('p', { class: 'note' }, 'If this is the same visit, choose Yes, so the work is not listed twice. If it is something else, choose No.'),
     ] : [h('p', { class: 'note' }, 'Keeping this reading adds it as a new visit. The ones already in your log stay as they are.')]).filter(Boolean));
   };
   const pick = h('select', { onchange: () => {
@@ -603,7 +603,7 @@ export function check(ctx, id) {
   pick.value = inPlaceOf.get(id);
   tell();
   const same = logged.near.length ? h('div', { class: first || logged.ask ? 'panel soon' : 'panel' },
-    h('div', { class: 'kicker' }, first ? 'This looks like a visit already in your log' : logged.ask ? 'Is this the receipt for a visit already in your log?' : 'Is this visit already in your log?'),
+    h('div', { class: 'kicker' }, first ? 'This looks like a visit already in your log' : logged.ask ? 'This may be a visit already in your log' : 'Is this visit already in your log?'),
     h('label', { class: 'field' }, h('span', null, 'Already logged?'), pick),
     effect) : null;
 

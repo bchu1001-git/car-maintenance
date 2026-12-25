@@ -262,7 +262,10 @@ visit** to keep both. The app only suggests **Yes** by itself for a visit that i
 add**, or one on the same day with no cost, and only when the reading is for the same item or the
 same place. Any other visit within 45 days is in the list for you to choose. When a visit is marked
 **cost to add** and the app cannot tell whether this is its receipt, it asks, and **Keep this visit**
-waits until you have chosen **Yes** or **No**.
+waits until you have chosen **Yes** or **No**. It asks in the same way when a visit you have already
+filled in by hand is within a day of the reading and is for the same item or the same total. It
+never replaces a filled-in visit without being told to, because what you typed into it would be
+lost.
 
 **What the app tidies in a reading.** The rows for one item become one job, a discount goes into the
 job it was taken off, and a fee or tax that was read twice (as a row and again as a total) is counted

@@ -181,18 +181,21 @@ export function visitFromReading(reading, { id, pages = 1, shop = '', sentOn, no
  *            days of the reading, and every visit still marked as cost to come, whatever its date
  *            (the date on a receipt can be misread, or cut off)
  *   likely   the one to offer without being asked, or null
- *   ask      true when a visit is waiting for its cost but nothing says this reading is its receipt:
- *            the owner must then say, because guessing either way lists the work twice or loses it
+ *   doubt    the visits that make it a real question when nothing is offered: one still waiting for
+ *            its cost, or a full visit within a day of the reading for the same work or the same total
+ *   ask      true when there is doubt and nothing is offered: the owner must then say, because
+ *            guessing either way lists the work twice or loses what was typed
  *
  * Only a visit that is plainly waiting for its receipt is offered unasked: one marked as cost still
  * to come, or one on the same day with no cost at all, that is for the same work or the same place.
  * Anything else is only listed, because taking the place of a full visit by mistake would lose it.
  */
 export function alreadyLogged(reading, visits, { within = 45 } = {}) {
-  if (!reading || !isDate(reading.date)) return { near: [], likely: null, ask: false };
+  if (!reading || !isDate(reading.date)) return { near: [], likely: null, doubt: [], ask: false };
   const flat = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const items = new Set((reading.jobs || []).map((j) => j.item));
   const shop = flat(reading.shop);
+  const total = visitTotal(reading);
   const samePlace = (other) => !!shop && !!other && (other === shop || other.includes(shop) || shop.includes(other));
   const rows = (visits || [])
     .filter((v) => !v.review && v.id !== reading.id && isDate(v.date))
@@ -202,10 +205,13 @@ export function alreadyLogged(reading, visits, { within = 45 } = {}) {
       const same = work || samePlace(flat(v.shop));
       const close = days <= within;
       const waiting = !!v.costPending || (days <= 1 && visitTotal(v) === 0);
-      return { v, days, same, close, pending: !!v.costPending, likely: waiting && (close ? same : work) };
+      const twin = days <= 1 && (work || (total > 0 && visitTotal(v) === total));       // looks like the same visit, already filled in
+      return { v, days, same, close, pending: !!v.costPending, twin, likely: waiting && (close ? same : work) };
     })
     .filter((x) => x.close || x.pending)
-    .sort((a, b) => (b.likely - a.likely) || (b.pending - a.pending) || (b.same - a.same) || (a.days - b.days) || (a.v.id < b.v.id ? -1 : 1));
-  const likely = rows.length && rows[0].likely ? rows[0].v : null;
-  return { near: rows.slice(0, 8).map((x) => x.v), likely, ask: !likely && rows.some((x) => x.pending) };
+    .sort((a, b) => (b.likely - a.likely) || (b.pending - a.pending) || (b.twin - a.twin) || (b.same - a.same) || (a.days - b.days) || (a.v.id < b.v.id ? -1 : 1));
+  const near = rows.slice(0, 8);
+  const likely = near.length && near[0].likely ? near[0].v : null;
+  const doubt = likely ? [] : near.filter((x) => x.pending || x.twin).map((x) => x.v);
+  return { near: near.map((x) => x.v), likely, doubt, ask: doubt.length > 0 };
 }
