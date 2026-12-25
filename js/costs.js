@@ -31,7 +31,7 @@ export function toCents(text) {
 }
 
 /** The visits whose costs count: the ones since the car was bought. */
-export const owned = (state) => (state.visits || []).filter((v) => v.owned !== false);
+export const owned = (state) => (state.visits || []).filter((v) => v.owned !== false && !v.review);
 
 /**
  * The cost screen's figures.
@@ -82,7 +82,7 @@ const ONLY_NOTE = { bought: 'bought, not fitted yet', checked: 'checked only', p
  */
 export function toCsv(state) {
   const rows = [['Date', 'Miles', 'Where', 'Item', 'Kind', 'Part number', 'Description', 'Quantity', 'Each', 'Amount', 'Note']];
-  const visits = (state.visits || []).slice().sort((a, b) => a.date.localeCompare(b.date));
+  const visits = (state.visits || []).filter((v) => !v.review).sort((a, b) => a.date.localeCompare(b.date));
   for (const v of visits) {
     const head = [v.approx === 'month' ? v.date.slice(0, 7) : v.date, v.miles == null ? '' : v.miles, v.shop || ''];
     for (const job of v.jobs || []) {

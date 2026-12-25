@@ -13,7 +13,8 @@ import { edit } from './ui/edit.js';
 import { settings, readings } from './ui/settings.js';
 import { odometerSheet, doneSheet, anyOpen } from './ui/sheets.js';
 import { ruleSheet } from './ui/rule.js';
-import { startAutoSync, onStatus, status, settled } from './sync/auto.js';
+import { add, invoice, check, readerSetup } from './ui/invoice.js';
+import { startAutoSync, onStatus, status, settled, invoicesNow, readerReady } from './sync/auto.js';
 
 // On this Mac the app is served by scripts/dev-server.mjs, which can hand it the records kept in a folder.
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -28,7 +29,11 @@ const ROUTES = [
   [/^\/visit\/([a-z0-9]+)$/, visit, 'log'],
   [/^\/costs$/, costs, 'costs'],
   [/^\/costs\/(\d{4})$/, costYear, 'costs'],
-  [/^\/add$/, edit, 'add', true],
+  [/^\/add$/, add, 'add'],
+  [/^\/add\/hand$/, edit, 'add', true],
+  [/^\/invoice$/, invoice, 'add', true],
+  [/^\/check\/([a-z0-9]+)$/, check, 'add', true],
+  [/^\/reader$/, readerSetup, 'home'],
   [/^\/edit\/([a-z0-9]+)$/, edit, 'log', true],
   [/^\/settings$/, settings, 'home'],
   [/^\/readings$/, readings, 'home'],
@@ -87,8 +92,11 @@ async function loadLocal() {
 }
 
 function ctx() {
+  const all = store.get();
   return {
-    state: store.get(),
+    // A reading that has not been checked yet is not a visit: the screens see it only as `toCheck`.
+    state: { ...all, visits: M.kept(all), toCheck: M.toCheck(all) },
+    all,
     today: D.today(),
     now: () => new Date().toISOString(),
     local: LOCAL,
@@ -149,12 +157,17 @@ async function start() {
   window.addEventListener('hashchange', draw);
   store.onChange(() => { if (!route().form) draw(); });
 
-  // Home says so when a sync has failed, and stops saying so when one works.
+  // Home says so when a sync has failed, and stops saying so when one works. The screens that show
+  // invoices on their way are redrawn when one of them moves on.
+  const invoices = () => JSON.stringify([invoicesNow().map((i) => [i.id, i.state]), readerReady()]);
   let failing = false;
+  let sent = invoices();
   onStatus(() => {
     const now = status.failed;
-    if (now !== failing && route().path === '/' && !anyOpen()) draw();
+    const moved = invoices();
+    if ((now !== failing && route().path === '/') || (moved !== sent && !route().form)) { if (!anyOpen()) draw(); }
     failing = now;
+    sent = moved;
   });
   startAutoSync();
   keepOffline();

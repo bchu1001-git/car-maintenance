@@ -121,6 +121,124 @@ On a Mac: open the address in Safari, then **File**, **Add to Dock**, and connec
 
 ---
 
+## 8. Reading invoices (once)
+
+The app can read an invoice from the shop's PDF, or from pictures of each page, into a visit for you
+to check. The reading is done by a small program that GitHub runs inside `car-records`. It needs
+three things added there, once. After that every device that syncs can send invoices.
+
+**What is sent.** You cut off the part of each page that names the customer, on your device. Only
+the cut picture leaves it. The picture goes to `car-records`, and from there to Google's Gemini
+service, which reads it. On Google's free tier, what is sent may be used to improve its products and
+may be seen by its reviewers, so cover anything personal that the cut leaves showing.
+
+### 8a. Publish this version
+
+In Terminal on the Mac:
+
+```bash
+cd ~/Documents/Car/app
+```
+
+```bash
+scripts/publish.sh "Read invoices from a PDF or pictures"
+```
+
+Paste the publishing key when it asks. A minute later the app on the phone shows **A new version is
+ready**; press **Reload**. (If it does not, close the app and open it again.)
+
+### 8b. Get a key for the reader
+
+1. Open https://aistudio.google.com/apikey and sign in with your own Google account.
+2. If a key is already listed there (for example the one another app of yours uses), you can use the
+   same one: press the copy button beside it. Otherwise press **Create API key** and copy the new key.
+
+The key is free. Do not paste it anywhere except the page in the next step.
+
+### 8c. Save the key in `car-records`
+
+1. Open https://github.com/YOUR-USERNAME/car-records/settings/secrets/actions/new (put your own name
+   in place of YOUR-USERNAME). By hand: open `car-records`, then **Settings**, then **Secrets and
+   variables**, then **Actions**, then **New repository secret**.
+2. **Name:** type exactly `GEMINI_API_KEY`
+3. **Secret:** paste the key.
+4. Press **Add secret**.
+
+GitHub never shows a secret again once it is saved, not even to you. The app never sees it either.
+
+### 8d. Add the file that starts the reader
+
+The easy way is from the app: open **Settings**, then **Reading invoices**, and press **Open the new
+file page**. The page opens on GitHub with the name and the text already filled in. Press **Commit
+changes**, then **Commit changes** again in the box that appears.
+
+By hand instead:
+
+1. Open `car-records` on GitHub. Press **Add file**, then **Create new file**.
+2. In the name box, paste: `.github/workflows/read-invoice.yml`
+3. In the large box, paste all of this:
+
+```yaml
+# Reads the invoices the Car app sends to this repository.
+# It was added by following Settings, Reading invoices, in the app. Deleting this file is safe:
+# pictures then simply wait in inbox/ without being read.
+name: Read invoices
+
+on:
+  push:
+    paths:
+      - 'inbox/*.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: read-invoices
+  cancel-in-progress: false
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Get the records
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+          path: records
+      - name: Get the reader from the app
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository_owner }}/car-maintenance
+          path: app
+      - name: Read the pictures
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node app/robots/read-invoice.mjs records
+```
+
+4. Press **Commit changes**, then **Commit changes** again.
+
+The file holds no name and no key. If the app's own repository is not called `car-maintenance`,
+change that one word in the file.
+
+### 8e. Check it, and read the first one
+
+1. In the app, open **Settings**, then **Reading invoices**, and press **Check again**. It should say
+   **Ready**.
+2. Press **+**, then **Read an invoice**, and choose the PDF, or take a picture of each page.
+3. Drag the red line to just below the part that names the customer. Everything above it is removed.
+   Use **Cover a spot** to black out anything personal that is still showing, such as a VIN or a plate.
+4. Press **Look it over**. What you see there is everything that leaves the device. Press **Send to
+   be read**.
+5. About a minute later the app shows **Ready to check**. Open it, compare it with the picture, fix
+   anything that was misread, and press **Keep this visit**. Until you do, the reading counts for
+   nothing: not in the log, the costs or what is due.
+
+The cut is remembered for each shop on that device, so the next invoice from the same shop starts
+with the line already in place.
+
 ## After that
 
 - **Syncing is automatic.** The app syncs when it opens, a few seconds after a change, when you leave
@@ -141,6 +259,11 @@ On a Mac: open the address in Safari, then **File**, **Add to Dock**, and connec
 | **That repository is public.** | Records only go to a private repository. Check the name. |
 | **No connection.** | Nothing to do. It tries again by itself. |
 | **Not synced.** on Home | The last sync did not work. Open Settings to see why. Your changes are safe on the device. |
+| **Set up the reader first** | The file from step 8d is not in `car-records`. Do step 8d, then press **Check again**. |
+| **Being read…** for more than five minutes | Open `car-records` on GitHub and press **Actions**. A red mark on the newest **Read invoices** run says what went wrong. Then press **Send it again** in the app. |
+| **The reader has no key.** | Step 8c was skipped, or the name was not exactly `GEMINI_API_KEY`. |
+| **Could not be read**, with a reason about the AI service | The free service was busy or over its limit. Wait a few minutes and press **Send it again**. |
+| **That file could not be opened.** | Take a picture of each page instead of using the PDF. |
 
 If a phone is lost, delete its key at https://github.com/settings/personal-access-tokens and make a
 new one for the devices you still have.
@@ -148,6 +271,8 @@ new one for the devices you still have.
 ## What syncing never does
 
 - It never touches a file in `car-records` that it did not write. Other files and folders are left alone.
+- It never sends the whole page of an invoice anywhere: only the picture you cut. The pictures of a
+  visit you keep stay in `car-records` under `pictures`, and are removed when you delete that visit.
 - It never removes a visit because the repository was emptied or made again. The visits on the
   device are sent up again.
 - If two devices change the same visit differently before syncing, the newer change is kept and the

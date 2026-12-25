@@ -5,6 +5,7 @@
   --due: #c7362b; --due-soft: #fdecea; --soon: #9a5b00; --soon-soft: #fdf2dd;
   --acc: #6a45c9; --acc-soft: #eeeafb; --on-acc: #ffffff; --good: #1a7f4b;
   --track: rgba(20, 24, 29, .10); --veil: rgba(20, 24, 29, .38); --lift: 0 8px 30px rgba(20, 24, 29, .16);
+  --blot: #000000;      /* what covers a spot on an invoice: black in light and in dark */
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -241,3 +242,39 @@ dialog.sheet { max-height: calc(100dvh - 24px); overflow-y: auto; }
 .sync .foot { margin: 8px 0 0; }
 .sync-note { display: block; margin-top: 16px; padding: 11px 14px; border-radius: 13px; background: var(--due-soft); color: var(--due); font-size: 14px; }
 .toast button { margin: -4px -6px -4px 12px; padding: 4px 10px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; text-decoration: underline; }
+
+/* ---------- reading an invoice ---------- */
+.row-line > .icon { align-self: center; width: 18px; height: 18px; color: var(--ink3); }
+.row .actions { margin-top: 10px; }
+.row .actions .btn { min-height: 40px; padding: 8px 14px; background: var(--bg); font-size: 15px; }
+.pick { position: relative; display: block; margin-top: 18px; padding: 28px 18px; border: 2px dashed var(--line); border-radius: 18px; text-align: center; color: var(--ink2); font-size: 14px; }
+.pick b { display: block; margin-bottom: 2px; color: var(--acc); font-size: 17px; }
+.pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.pick:focus-within { outline: 2px solid var(--acc); outline-offset: 2px; }
+.page { position: relative; margin-top: 12px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.page canvas, .kept canvas { display: block; width: 100%; height: auto; }
+.page.covering { touch-action: none; cursor: crosshair; }
+.page.covering .cutline { pointer-events: none; opacity: .45; }
+.off { position: absolute; left: 0; right: 0; background: var(--veil); pointer-events: none; }
+.off.top { top: 0; }
+.cutline { position: absolute; left: 0; right: 0; z-index: 2; height: 0; border-top: 3px solid var(--due); margin-top: -1px; touch-action: none; cursor: ns-resize; }
+.cutline::before { content: ""; position: absolute; left: 0; right: 0; top: -16px; height: 46px; }
+.cutline.low::before { top: -32px; }
+.cutline span { position: absolute; right: 10px; bottom: 3px; padding: 3px 11px 4px; border-radius: 10px 10px 0 0; background: var(--due); color: var(--bg); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.cutline.in:not(.low) span, .cutline.low:not(.in) span { top: 0; bottom: auto; border-radius: 0 0 10px 10px; }
+.cover { position: absolute; z-index: 1; padding: 0; border: 0; border-radius: 0; background: var(--blot); cursor: pointer; }
+.cover.ghost { opacity: .6; pointer-events: none; }
+.edge { margin-top: 8px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.edge canvas { display: block; width: 100%; height: auto; }
+.kept { margin-top: 12px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.pictures { margin-top: 16px; }
+.thumbs { display: flex; gap: 10px; overflow-x: auto; padding: 2px; }
+.thumb { flex: none; width: 92px; height: 120px; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg2); }
+.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.thumb:disabled { opacity: .5; }
+dialog.sheet.viewer { width: min(100%, 920px); }
+.viewer-pic { max-height: 68dvh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.viewer-pic img { display: block; width: 100%; height: auto; cursor: zoom-in; }
+.viewer-pic img.zoomed { width: 240%; max-width: none; cursor: zoom-out; }
+.remarks { margin: 6px 0 0; padding-left: 20px; font-size: 15px; }
+.remarks li + li { margin-top: 6px; }

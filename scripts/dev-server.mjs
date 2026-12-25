@@ -9,24 +9,75 @@
 // then connect in Settings to any owner/name with the key  test-key.  The same server answers at
 // http://localhost, http://127.0.0.1 and http://[::1]; a browser treats those as three separate
 // devices, each with its own records. Add ?empty to an address to start one with nothing on it.
+//
+// The stand-in also plays the reader robot: a few seconds after an invoice arrives it runs the real
+// robot (robots/read-invoice.mjs) with a made-up answer in place of the AI service, so the whole trip
+// can be tried here with nothing leaving this computer. To change how it behaves while it runs:
+//   curl -X POST http://localhost:5180/local/reader/off     the repository has no reader set up
+//   curl -X POST http://localhost:5180/local/reader/on      it has one again
+//   curl -X POST http://localhost:5180/local/reader/fail    the next reading fails
+//   curl -X POST http://localhost:5180/local/reader/run     run the robot now
+// Started with CAR_READER=real and GEMINI_API_KEY set, the robot asks the real AI service instead,
+// and only when told to with /local/reader/run. CAR_DUMP=folder writes every picture that arrives
+// into that folder, so it can be looked at before anything is sent on.
 
 import { createServer } from 'node:http';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { fakeGitHub } from '../tests/fake-github.js';
+import { robotRuns } from '../tests/robot-run.js';
+import { reading } from '../tests/reading.js';
+import { READER_FILE, workflowText } from '../js/reader-setup.js';
+import { read as readWithAI, ReadError } from '../robots/reader.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RECORDS = path.resolve(APP, '..', 'records');
 const PORT = Number(process.argv[2] || process.env.PORT || 5180);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
-const SERVED = ['index.html', 'manifest.webmanifest', 'sw.js', 'css', 'js', 'icons'];   // tests, scripts and notes are not part of the app
+const SERVED = ['index.html', 'manifest.webmanifest', 'sw.js', 'css', 'js', 'icons', 'vendor'];   // tests, scripts, robots and notes are not part of the app
 const hub = fakeGitHub({ token: 'test-key', empty: false });
+
+// ---------- the pretend reader ----------
+const REAL = process.env.CAR_READER === 'real';
+const DUMP = process.env.CAR_DUMP || '';
+let failNext = false;
+let robotTimer = null;
+let robotBusy = false;
+if (process.env.CAR_READER !== 'off') hub.write(READER_FILE, workflowText(), 'Add the reader');
+
+async function standIn() {
+  if (failNext) { failNext = false; throw new ReadError('The AI service is at its limit for now. Try again in a while.'); }
+  return reading();
+}
+const realReader = ({ pictures }) => readWithAI({ pictures, key: process.env.GEMINI_API_KEY });
+
+async function runRobot() {
+  if (robotBusy || !hub.files().has(READER_FILE)) return null;
+  robotBusy = true;
+  try { return await robotRuns(hub, REAL ? realReader : standIn); } finally { robotBusy = false; }
+}
+
+async function afterAChange() {
+  const files = hub.files();
+  if (DUMP) {
+    await mkdir(DUMP, { recursive: true });
+    for (const name of files.keys()) {
+      const m = /^inbox\/(v[a-z0-9]+)\/(\d+)\.jpg$/.exec(name);
+      if (m) await writeFile(path.join(DUMP, `${m[1]}-${m[2]}.jpg`), hub.bytes(name));
+    }
+  }
+  if (REAL) return;
+  const waiting = [...files].some(([name, text]) => /^inbox\/v[a-z0-9]+\.json$/.test(name) && !/"error"/.test(String(text)));
+  if (!waiting) return;
+  clearTimeout(robotTimer);
+  robotTimer = setTimeout(() => runRobot().catch((err) => console.log('The pretend reader stopped:', err.message)), 3000);
+}
 
 function body(req) {
   return new Promise((resolve, reject) => {
     let text = '';
-    req.on('data', (chunk) => { text += chunk; if (text.length > 5e6) reject(new Error('Too large')); });
+    req.on('data', (chunk) => { text += chunk; if (text.length > 2e7) reject(new Error('Too large')); });
     req.on('end', () => resolve(text));
     req.on('error', reject);
   });
@@ -52,7 +103,17 @@ const server = createServer(async (req, res) => {
       const text = await body(req);
       const rest = (url.pathname.slice('/fake-github'.length) + url.search).replace(/^\/repos\/[^/]+\/[^/?]+/, '');
       const [code, data] = hub.handle(req.method, rest, text ? JSON.parse(text) : null, req.headers.authorization);
+      if (req.method === 'PATCH' && code === 200) afterAChange().catch(() => {});
       return send(code, 'application/json', JSON.stringify(data));
+    }
+    if (req.method === 'POST' && url.pathname.startsWith('/local/reader/')) {
+      const what = url.pathname.slice('/local/reader/'.length);
+      if (what === 'off') hub.write(READER_FILE, null, 'Remove the reader');
+      else if (what === 'on') hub.write(READER_FILE, workflowText(), 'Add the reader');
+      else if (what === 'fail') failNext = true;
+      else if (what === 'run') return send(200, 'application/json', JSON.stringify(await runRobot()));
+      else return send(404, 'text/plain', 'Not found');
+      return send(200, 'text/plain', 'ok');
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, 'text/plain', 'Not allowed');
     if (url.pathname === '/local/records') {

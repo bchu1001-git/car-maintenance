@@ -2,6 +2,7 @@
 // Rhythm: when the app opens, a few seconds after a change, when the app is left with something
 // unsent, when it comes back after a few minutes or after a failure, and whenever asked.
 
+import { today } from '../dates.js';
 import * as store from '../store.js';
 import { createClient, GitHubError } from './github.js';
 import { syncRecords } from './sync.js';
@@ -17,6 +18,9 @@ export const status = { state: 'off', at: null, failed: false, message: '', sent
 
 const AFTER_A_CHANGE = 8000;
 const BACK_AFTER = 5 * 60 * 1000;
+// While an invoice is with the reader, look for the result this often, for this long.
+const POLL_EVERY = 20000;
+const POLL_FOR = 5 * 60 * 1000;
 
 const listeners = new Set();
 export function onStatus(fn) {
@@ -65,8 +69,13 @@ export async function syncNow() {
   let ok = false;
   try {
     const snap = store.get();
-    const out = await syncRecords({ client: clientFor(config), local: snap, base: store.syncBase(), device: config.device, branch: config.branch || 'main' });
+    const out = await syncRecords({
+      client: clientFor(config), local: snap, base: store.syncBase(), device: config.device, branch: config.branch || 'main',
+      outbox: store.queued(), asks: store.asked(),
+    });
     if (store.syncConfig() === config) {            // still connected to the same place
+      await store.dropQueued(out.sentRequests);
+      await store.dropAsks(out.doneAsks);
       const current = store.get();
       if (current !== snap) {
         // Something was changed here while the sync ran: keep it, and send it with the next sync.
@@ -85,7 +94,77 @@ export async function syncNow() {
   }
   running = false;
   if (again) { again = false; return syncNow(); }
+  schedulePoll();
   return ok;
+}
+
+// ---------- invoices with the reader ----------
+
+let pollUntil = 0;
+let pollTimer = null;
+
+/**
+ * The invoices that have been sent but are not visits yet, oldest first. Each is
+ * { id, at, pages, shop, state, error }, where state is 'queued' (still on this device), 'reading'
+ * or 'failed'.
+ */
+export function invoicesNow() {
+  const leaving = new Set(store.asked().filter((a) => a.what === 'discard').map((a) => a.id));
+  const again = new Set(store.asked().filter((a) => a.what === 'again').map((a) => a.id));
+  const out = store.queued().map((q) => ({ id: q.id, at: q.at, pages: q.pictures.length, shop: q.shop || '', state: 'queued', error: '' }));
+  for (const { request: r } of Object.values(store.syncBase().inbox || {})) {
+    if (leaving.has(r.id) || out.some((o) => o.id === r.id)) continue;
+    const failed = !!r.error && !again.has(r.id);
+    out.push({ id: r.id, at: r.asked || r.at, pages: r.pages, shop: r.shop || '', state: failed ? 'failed' : 'reading', error: failed ? r.error : '' });
+  }
+  return out.sort((a, b) => (a.at < b.at ? -1 : 1));
+}
+
+/** Whether the reader robot's file is in the repository, as of the last sync. */
+export const readerReady = () => !!store.syncBase().reader;
+
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  if (!store.syncConfig() || Date.now() > pollUntil || !invoicesNow().some((i) => i.state !== 'failed')) return;
+  pollTimer = setTimeout(() => { if (document.visibilityState === 'visible') syncNow(); else schedulePoll(); }, POLL_EVERY);
+}
+
+/** Sends the cut pictures of one invoice to the reader. Resolves with the request's id. */
+export async function sendInvoice({ id, shop, pictures }) {
+  // `at` is the moment, which is tomorrow's date in some places on an evening; `day` is the date here.
+  await store.queueInvoice({ id, at: new Date().toISOString(), day: today(), shop, pictures });
+  pollUntil = Date.now() + POLL_FOR;
+  syncNow();
+  return id;
+}
+
+/** 'again' asks the reader to try a failed one once more; 'discard' throws a request away. */
+export async function askAbout(id, what) {
+  if (store.queued().some((q) => q.id === id)) {
+    if (what === 'discard') await store.dropQueued([id]);
+    return;
+  }
+  await store.ask(id, what);
+  if (what === 'again') pollUntil = Date.now() + POLL_FOR;
+  syncNow();
+}
+
+const shown = new Map();      // a picture's hash -> an address the page can show it from
+
+/** A kept picture as something an <img> can show, or null when it cannot be had right now. */
+export async function loadPicture(path) {
+  const config = store.syncConfig();
+  const sha = (store.syncBase().pictures || {})[path];
+  if (!config || !sha) return null;
+  if (shown.has(sha)) return shown.get(sha);
+  try {
+    const bytes = await clientFor(config).bytes(sha);
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+    shown.set(sha, url);
+    return url;
+  } catch {
+    return null;
+  }
 }
 
 /** Checks the repository and the key, remembers them on this device, and does the first sync. */
@@ -124,7 +203,7 @@ export function startAutoSync() {
     if (document.visibilityState === 'hidden') {
       hiddenAt = Date.now();
       if (unsent) syncNow();
-    } else if (unsent || status.state === 'error' || (hiddenAt && Date.now() - hiddenAt > BACK_AFTER)) {
+    } else if (unsent || status.state === 'error' || (hiddenAt && Date.now() - hiddenAt > BACK_AFTER) || invoicesNow().some((i) => i.state === 'reading')) {
       syncNow();
     }
   });
@@ -137,6 +216,8 @@ export function startAutoSync() {
   });
   if (store.syncConfig()) {
     set({ state: 'idle' });
+    // An invoice sent in the last few minutes may be read any moment now.
+    if (invoicesNow().some((i) => i.state !== 'failed' && Date.now() - Date.parse(i.at) < 2 * POLL_FOR)) pollUntil = Date.now() + POLL_FOR;
     syncNow();
   }
 }

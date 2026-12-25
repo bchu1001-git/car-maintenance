@@ -22,12 +22,20 @@ import * as D from './dates.js';
 export const LEAD_MILES = 500;
 export const LEAD_DAYS = 30;
 
+/**
+ * The visits that count. One read from an invoice is marked `review` until the owner has checked
+ * it; until then it is not in the log, the costs or any due date.
+ */
+export const kept = (state) => (state.visits || []).filter((v) => !v.review);
+/** The visits read from an invoice that are waiting to be checked, oldest first. */
+export const toCheck = (state) => (state.visits || []).filter((v) => v.review).sort((a, b) => (a.updated < b.updated ? -1 : 1));
+
 // ---------- odometer ----------
 
 /** Every place a mileage was written down, oldest first. */
 export function readings(state) {
   const out = [];
-  for (const v of state.visits || []) {
+  for (const v of kept(state)) {
     if (typeof v.miles === 'number' && !v.milesApprox && v.approx !== 'month') out.push({ date: v.date, miles: v.miles, from: 'visit' });
   }
   for (const r of state.readings || []) out.push({ date: r.date, miles: r.miles, from: r.from || 'app' });
@@ -84,7 +92,7 @@ export function odometer(state, today) {
 /** Each time an item appears in the log, newest first. `done` is false for a job marked `only`. */
 export function logged(state, itemId) {
   const out = [];
-  for (const v of state.visits || []) {
+  for (const v of kept(state)) {
     for (const job of v.jobs || []) {
       if (job.item === itemId) out.push({ visit: v, job, date: v.date, miles: typeof v.miles === 'number' ? v.miles : null, done: !job.only });
     }

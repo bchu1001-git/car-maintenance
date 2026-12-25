@@ -71,6 +71,11 @@ export function fakeGitHub({ token = 'good-key', empty = true, canWrite = true, 
       for (let c = m[2]; c; c = commits.get(c).parents[0]) if (c === m[1]) return [200, { status: 'ahead' }];
       return [200, { status: 'diverged' }];
     }
+    if (method === 'POST' && path === '/git/blobs') {
+      if (!canWrite) return [403, { message: 'Resource not accessible by personal access token' }];
+      if (!body || typeof body.content !== 'string') return [422, { message: 'Invalid request.' }];
+      return [201, { sha: keep(body.encoding === 'base64' ? Buffer.from(body.content, 'base64') : body.content) }];
+    }
     if (method === 'POST' && path === '/git/trees') {
       if (!canWrite) return [403, { message: 'Resource not accessible by personal access token' }];
       if (!head) return [409, { message: 'Git Repository is empty.' }];
@@ -114,6 +119,11 @@ export function fakeGitHub({ token = 'good-key', empty = true, canWrite = true, 
       const out = new Map();
       if (head) for (const [p, sha] of trees.get(commits.get(head).tree)) out.set(p, blobs.get(sha).toString('utf8'));
       return out;
+    },
+    /** One file's bytes, or null. */
+    bytes(path) {
+      const sha = head && trees.get(commits.get(head).tree).get(path);
+      return sha ? blobs.get(sha) : null;
     },
     /** Commit messages, newest first. */
     history() {

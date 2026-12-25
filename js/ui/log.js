@@ -8,6 +8,7 @@ import { ONLY_TEXT, removeVisit } from '../ops.js';
 import { back, n0, visitRow, newestFirst } from './parts.js';
 import { jobLines } from './item.js';
 import { confirmSheet } from './sheets.js';
+import { pictureStrip } from './invoice.js';
 
 let olderOpen = false;      // whether the older years have been opened, until the page is reloaded
 
@@ -56,6 +57,7 @@ export function visit(ctx, id) {
     h('h1', null, D.recorded(v.date, v.approx)),
     h('p', { class: 'sub' }, [v.shop, v.miles != null ? `${v.milesApprox ? 'about ' : ''}${n0(v.miles)} mi` : '', v.owned === false ? 'previous owner' : ''].filter(Boolean).join(' · ') || 'No shop or mileage recorded'),
     v.costPending ? h('p', { class: 'foot' }, h('span', { class: 'tag soon' }, 'cost to add'), ' Open Edit to type the cost in when you have the receipt.') : null,
+    pictureStrip(ctx, v),
     (v.jobs || []).map((job) => {
       const cost = C.jobTotal(job);
       return [

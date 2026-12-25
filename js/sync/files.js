@@ -6,6 +6,12 @@
 //   readings.json       [ reading ]                  odometer readings typed in
 //   deleted.json        [ { kind, id, at } ]         what was removed, so it does not come back
 //
+// And for an invoice that is read into a visit (the id is the same all the way through):
+//   inbox/<id>.json     { v, id, at, by, pages, shop }   a request for the reader; it also carries
+//                                                        `error` when the reader could not read it
+//   inbox/<id>/<n>.jpg  the cut pictures, until they are read
+//   pictures/<id>/<n>.jpg   the same pictures, kept with the visit once it has been read
+//
 // Anything else in the repository belongs to something else and is never touched.
 
 import { itemById } from '../items.js';
@@ -21,7 +27,8 @@ export const visitIdOf = (path) => {
   return m ? m[1] : null;
 };
 
-const VISIT = ['id', 'date', 'approx', 'miles', 'milesApprox', 'shop', 'owned', 'jobs', 'fees', 'tax', 'costPending', 'note', 'review', 'source', 'updated'];
+const VISIT = ['id', 'date', 'approx', 'miles', 'milesApprox', 'shop', 'owned', 'jobs', 'fees', 'tax', 'costPending', 'note', 'pictures', 'review', 'reading', 'source', 'updated'];
+const REQUEST = ['v', 'id', 'at', 'day', 'by', 'pages', 'shop', 'asked', 'error', 'failed', 'tries'];
 const JOB = ['item', 'only', 'note', 'amount', 'lines'];
 const LINE = ['kind', 'part', 'text', 'qty', 'each', 'amount'];
 const CAR_KEYS = ['name', 'model', 'inService', 'inServiceMiles', 'bought', 'rules', 'updated'];
@@ -49,6 +56,33 @@ function ordered(obj, order, inner = {}) {
 
 const text = (value) => JSON.stringify(value, null, 2) + '\n';
 const list = (items, one) => (Array.isArray(items) ? items.map(one) : items);
+
+export const requestPath = (id) => 'inbox/' + id + '.json';
+export const requestIdOf = (path) => {
+  const m = /^inbox\/(v[a-z0-9]{6,24})\.json$/.exec(path);
+  return m ? m[1] : null;
+};
+export const sentPicture = (id, n) => 'inbox/' + id + '/' + n + '.jpg';
+export const keptPicture = (id, n) => 'pictures/' + id + '/' + n + '.jpg';
+/** The visit a kept picture belongs to, or null for any other path. */
+export const pictureOwner = (path) => {
+  const m = /^pictures\/(v[a-z0-9]{6,24})\/\d{1,2}\.jpg$/.exec(path);
+  return m ? m[1] : null;
+};
+/** How many pictures one request may carry. */
+export const MAX_PAGES = 8;
+
+export function serializeRequest(request) {
+  return text(ordered(request, REQUEST));
+}
+
+export function readRequest(source, id) {
+  const r = json(source);
+  if (!isObject(r) || r.id !== id || typeof r.at !== 'string') return null;
+  if (!(whole(r.pages) && r.pages >= 1 && r.pages <= MAX_PAGES)) return null;
+  for (const key of ['by', 'shop', 'error', 'failed', 'asked', 'day']) if (r[key] != null && typeof r[key] !== 'string') return null;
+  return r;
+}
 
 export function serializeVisit(visit) {
   const line = (l) => (isObject(l) ? ordered(l, LINE) : l);

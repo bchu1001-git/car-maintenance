@@ -61,6 +61,7 @@ export function settings(ctx) {
 
     h('h2', { class: 'label' }, 'Sync'),
     syncPanel(ctx),
+    h('a', { class: 'more', href: '#/reader' }, 'Reading invoices', icon('next')),
 
     h('h2', { class: 'label' }, 'Your records'),
     h('section', { class: 'panel' },
@@ -68,7 +69,7 @@ export function settings(ctx) {
         ? 'Your records are kept on this device and in your private repository on GitHub. A saved copy holds the records only, never the key.'
         : 'Everything is kept in this browser on this device. Nothing is sent anywhere.'),
       h('div', { class: 'actions' },
-        h('button', { class: 'btn', type: 'button', onclick: () => { saveFile(`car-records-${today}.json`, JSON.stringify(state, null, 2), 'application/json'); ctx.toast('Saved a copy.'); } }, 'Save a copy of everything'),
+        h('button', { class: 'btn', type: 'button', onclick: () => { saveFile(`car-records-${today}.json`, JSON.stringify(ctx.all, null, 2), 'application/json'); ctx.toast('Saved a copy.'); } }, 'Save a copy of everything'),
         ctx.local && !syncConfig() ? h('button', { class: 'btn danger', type: 'button', onclick: startOver }, 'Start over from the files on this Mac') : null)),
 
     h('p', { class: 'foot' }, `Version ${BUILD}`));

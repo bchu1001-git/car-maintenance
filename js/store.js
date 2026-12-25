@@ -9,6 +9,8 @@ let db = null;
 let state = null;
 let sync = null;      // { owner, repo, token, device, branch } once this device is connected
 let base = {};        // what the repository looked like at the last sync
+let outbox = [];      // invoices waiting to go to the reader: { id, at, shop, pictures: [base64 of a cut picture] }
+let asks = [];        // what was asked about a request already sent: { id, what: 'discard' | 'again' }
 const listeners = new Set();
 
 function openDb() {
@@ -38,6 +40,8 @@ export async function open() {
   const config = await tx('readonly', (s) => s.get('sync'));
   sync = config && config.owner && config.repo && config.token ? config : null;
   base = (sync && (await tx('readonly', (s) => s.get('base')))) || {};
+  outbox = (await tx('readonly', (s) => s.get('outbox'))) || [];
+  asks = (sync && (await tx('readonly', (s) => s.get('asks')))) || [];
   return state;
 }
 
@@ -79,7 +83,39 @@ export async function saveSync(config) {
 export async function forgetSync() {
   sync = null;
   base = {};
-  await tx('readwrite', (s) => { s.delete('base'); return s.delete('sync'); });
+  asks = [];
+  await tx('readwrite', (s) => { s.delete('base'); s.delete('asks'); return s.delete('sync'); });
+}
+
+// Invoices on their way to the reader. Only cut pictures are ever kept here: the whole page a
+// picture was cut from stays in the screen's memory and is gone when that screen is left.
+export const queued = () => outbox;
+export const asked = () => asks;
+const tell = (why) => { for (const f of [...listeners]) f(state, why); };
+
+export async function queueInvoice(item) {
+  outbox = [...outbox, item];
+  await tx('readwrite', (s) => s.put(outbox, 'outbox'));
+  tell('queue');
+}
+
+export async function dropQueued(ids) {
+  if (!outbox.some((q) => ids.includes(q.id))) return;
+  outbox = outbox.filter((q) => !ids.includes(q.id));
+  await tx('readwrite', (s) => s.put(outbox, 'outbox'));
+  tell('sync');
+}
+
+export async function ask(id, what) {
+  asks = [...asks.filter((a) => a.id !== id), { id, what }];
+  await tx('readwrite', (s) => s.put(asks, 'asks'));
+  tell('queue');
+}
+
+export async function dropAsks(ids) {
+  if (!asks.some((a) => ids.includes(a.id))) return;
+  asks = asks.filter((a) => !ids.includes(a.id));
+  await tx('readwrite', (s) => s.put(asks, 'asks'));
 }
 
 export async function saveBase(next) {

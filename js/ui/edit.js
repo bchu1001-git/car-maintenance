@@ -1,4 +1,4 @@
-// Add a visit by hand, or edit one that is already in the log.
+// Add a visit by hand, edit one that is already in the log, or check one the reader made.
 
 import { h } from './h.js';
 import * as C from '../costs.js';
@@ -18,7 +18,13 @@ function toDraft(v) {
     date: v.date, milesText: v.miles == null ? '' : String(v.miles), shop: v.shop || '',
     jobs: v.jobs.map((j) => ({
       item: j.item, only: j.only || '', note: j.note || '', amountText: text$(j.amount),
-      lines: j.lines && j.lines.length ? j.lines.map((l) => ({ kind: l.kind, text: l.text || '', part: l.part || '', qtyText: l.qty == null ? '' : String(l.qty), eachText: text$(l.each), amountText: text$(l.amount) })) : null,
+      // A line that takes money off is shown as a discount with the amount typed as a plain number,
+      // because a phone's number pad has no minus key.
+      lines: j.lines && j.lines.length ? j.lines.map((l) => {
+        const off = (l.amount || 0) < 0;
+        const plain = (c) => text$(c == null ? null : Math.abs(c));
+        return { kind: off ? 'discount' : l.kind, text: l.text || '', part: l.part || '', qtyText: l.qty == null ? '' : String(l.qty), eachText: plain(l.each), amountText: plain(l.amount) };
+      }) : null,
     })),
     feesText: text$(v.fees), taxText: text$(v.tax), costPending: !!v.costPending, note: v.note || '',
   };
@@ -26,21 +32,26 @@ function toDraft(v) {
 
 /** What a line comes to while it is being typed: its amount, or quantity times price. */
 function lineCents(l) {
+  const sign = l.kind === 'discount' ? -1 : 1;
   const a = C.toCents(l.amountText);
-  if (a != null) return a;
+  if (a != null) return sign * a;
   const q = Number(l.qtyText);
   const e = C.toCents(l.eachText);
-  return q > 0 && e != null ? Math.round(q * e) : 0;
+  return q > 0 && e != null ? sign * Math.round(q * e) : 0;
 }
 const jobCents = (j) => (j.lines ? j.lines.reduce((a, l) => a + lineCents(l), 0) : C.toCents(j.amountText) || 0);
 
-export function edit(ctx, id) {
+/**
+ * `opts` is for a screen that reuses this form: { visit, title, leave, save, saved, top, extra }.
+ * `visit` is the visit to start from when it is not one in the log.
+ */
+export function edit(ctx, id, opts = {}) {
   const { state, today } = ctx;
-  const old = id ? state.visits.find((v) => v.id === id) : null;
+  const old = opts.visit || (id ? state.visits.find((v) => v.id === id) : null);
   if (id && !old) return h('div', null, back('Log', '#/log'), h('div', { class: 'empty' }, h('b', null, 'No such visit'), 'It may have been deleted.'));
   const draft = old ? toDraft(old) : { date: today, milesText: '', shop: '', jobs: [newJob()], feesText: '', taxText: '', costPending: false, note: '' };
   const shops = [...new Set(state.visits.map((v) => v.shop).filter(Boolean))].sort();
-  const leave = old ? '#/visit/' + old.id : '#/';
+  const leave = opts.leave || (old ? '#/visit/' + old.id : '#/add');
   let agreed = null;
 
   const bind = (obj, key, props = {}) => h('input', { type: 'text', autocomplete: 'off', value: obj[key], oninput: (e) => { obj[key] = e.target.value; }, ...props });
@@ -71,7 +82,7 @@ export function edit(ctx, id) {
       bind(l, 'text', { placeholder: 'What it was', 'aria-label': 'What it was' }),
       money(l, 'amountText', { placeholder: 'Amount', 'aria-label': 'Amount' })),
     h('div', { class: 'ln-more' },
-      h('select', { value: l.kind, 'aria-label': 'Kind', onchange: (e) => { l.kind = e.target.value; } }, h('option', { value: 'part' }, 'Part'), h('option', { value: 'labor' }, 'Labor'), h('option', { value: 'other' }, 'Other')),
+      h('select', { value: l.kind, 'aria-label': 'Kind', onchange: (e) => { l.kind = e.target.value; } }, h('option', { value: 'part' }, 'Part'), h('option', { value: 'labor' }, 'Labor'), h('option', { value: 'other' }, 'Other'), h('option', { value: 'discount' }, 'Discount')),
       bind(l, 'qtyText', { inputmode: 'decimal', placeholder: 'Qty', 'aria-label': 'Quantity' }),
       money(l, 'eachText', { placeholder: 'Each', 'aria-label': 'Price each' }),
       bind(l, 'part', { placeholder: 'Part no.', 'aria-label': 'Part number' })),
@@ -128,6 +139,7 @@ export function edit(ctx, id) {
           const each = cents(l.eachText, 'A price');
           let amount = cents(l.amountText, 'An amount');
           if (amount == null && qty != null && each != null) amount = Math.round(qty * each);
+          if (l.kind === 'discount') return { kind: 'other', text: l.text, part: l.part, qty, each: each == null ? null : -each, amount: amount == null ? null : -amount };
           return { kind: l.kind, text: l.text, part: l.part, qty, each, amount };
         });
       } else {
@@ -144,6 +156,7 @@ export function edit(ctx, id) {
       if (old.owned === false) input.owned = false;
       if (old.approx && old.date === draft.date) input.approx = old.approx;
       if (old.milesApprox && old.miles === miles) input.milesApprox = true;
+      if (old.pictures) input.pictures = old.pictures;
     }
     cleanVisit(input);          // throws a Problem if anything else is wrong
     return input;
@@ -162,14 +175,15 @@ export function edit(ctx, id) {
       if (c.ask === 'lower') { agreed = input.miles; return say(`That mileage is lower than your last reading (${n0(c.last.miles)} on ${D.near(c.last.date, today)}). Press Save again to keep it.`); }
     }
     await ctx.apply((s) => saveVisit(s, input, ctx.now()));
-    ctx.toast('Saved.');
+    ctx.toast(opts.saved || 'Saved.');
     ctx.go('#/visit/' + input.id, { replace: true });
   };
 
   drawJobs();
   return h('form', { onsubmit: submit, oninput: () => { say(''); refresh(); }, novalidate: true },
-    back(old ? 'Back' : 'Home', leave),
-    h('h1', null, old ? 'Edit visit' : 'Add a visit'),
+    back('Back', leave),
+    h('h1', null, opts.title || (old ? 'Edit visit' : 'Type in a visit')),
+    opts.top || null,
     h('div', { class: 'pair' },
       field('Date', bind(draft, 'date', { type: 'date', max: today })),
       field('Miles', bind(draft, 'milesText', { inputmode: 'numeric' }), true)),
@@ -186,5 +200,6 @@ export function edit(ctx, id) {
     problem,
     h('div', { class: 'actions' },
       h('a', { class: 'btn', href: leave }, 'Cancel'),
-      h('button', { class: 'btn main', type: 'submit' }, 'Save')));
+      h('button', { class: 'btn main', type: 'submit' }, opts.save || 'Save')),
+    opts.extra || null);
 }

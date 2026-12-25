@@ -6,10 +6,13 @@ A small web app that tracks one car's maintenance: what was done, what it cost, 
 - **Log** holds every visit, with each job and its line items.
 - **Costs** adds it up by year and by item, and saves a spreadsheet file.
 - **Rules** for when each item is due can be changed per car.
+- **Invoices:** hand it the shop's PDF or pictures of each page, cut off the part that names the
+  customer, and it is read into a visit for you to check. Only the cut picture leaves the device.
 - **Sync** keeps the records the same on every device, through a private GitHub repository of your own.
 - **Offline:** it opens and takes changes with no connection.
 
-It is plain HTML, CSS and JavaScript, with no build step and no dependencies. The app is served by
+It is plain HTML, CSS and JavaScript, with no build step. The one piece of outside code is Mozilla's
+pdf.js, kept in `vendor/pdfjs` under its own license, which opens PDFs on the device. The app is served by
 GitHub Pages and added to a phone's Home Screen.
 
 This repository holds the code only. Records are kept on your own devices and in a private repository

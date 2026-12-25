@@ -39,19 +39,31 @@ would_publish() {
 # The repository this publishes to is public. Only the app's own code may go there: no records,
 # no invoices or receipts or pictures of them, no keys, no email addresses. Anything that is not
 # on this list stops the publish.
+# True when a file is exactly the one that was checked: same_as FILE SHA256
+same_as() {
+  if [ "$(shasum -a 256 "$1" | cut -d' ' -f1)" = "$2" ]; then return 0; fi
+  echo "  not the library file that was checked: $1"; return 1
+}
+
 only_code() {
   local bad=0 f
   while IFS= read -r f; do
     [ -f "$f" ] || continue
     case "$f" in
       index.html|manifest.webmanifest|sw.js|sw.template.js|package.json|README.md|LICENSE|CLAUDE.md|.gitignore|.nojekyll) ;;
-      css/*.css|js/*.js|icons/*.svg|icons/*.png|tests/*.js|scripts/*.sh|scripts/*.mjs|docs/*.md) ;;
+      css/*.css|js/*.js|icons/*.svg|icons/*.png|tests/*.js|scripts/*.sh|scripts/*.mjs|docs/*.md|robots/*.mjs) ;;
+      vendor/pdfjs/LICENSE) ;;
+      # The library that opens PDFs (pdf.js 6.5.438, from Mozilla). It is someone else's code, squeezed
+      # small, so it is held to its exact contents instead of being read for email addresses.
+      vendor/pdfjs/pdf.min.mjs)        same_as "$f" 522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42 || bad=1 ;;
+      vendor/pdfjs/pdf.worker.min.mjs) same_as "$f" b4c8353ded0d88d2e2009574a29eb4e0c3ff7e942ecdf51ef5f71566a9667f31 || bad=1 ;;
       *) echo "  not part of the app: $f"; bad=1; continue ;;
     esac
     case "$f" in *.png) continue ;; esac
     if grep -qE 'github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|AIza[0-9A-Za-z_-]{30,}' "$f"; then
       echo "  looks like it holds a key: $f"; bad=1
     fi
+    case "$f" in vendor/pdfjs/*.mjs) continue ;; esac
     if grep -E '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}' "$f" | grep -vqE 'noreply|@github\.com'; then
       echo "  holds an email address: $f"; bad=1
     fi

@@ -7,6 +7,7 @@ import { ITEMS } from '../items.js';
 import { pref, setPref } from '../store.js';
 import { itemRow, n0, back } from './parts.js';
 import { syncNote } from './sync.js';
+import { invoiceNote } from './invoice.js';
 
 export function home(ctx) {
   const { state, today } = ctx;
@@ -29,7 +30,7 @@ export function home(ctx) {
     ? h('div', { class: 'empty' }, h('b', null, 'Nothing logged yet'), 'Add your first visit with the + button, and the app will start counting from it.')
     : view === 'next' ? nextVisits(ctx, odo) : everything(ctx);
 
-  return h('div', null, header, syncNote(), seg, body);
+  return h('div', null, header, syncNote(), invoiceNote(ctx), seg, body);
 }
 
 function nextVisits(ctx, odo) {

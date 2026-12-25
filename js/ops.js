@@ -46,7 +46,9 @@ export function cleanVisit(input) {
     for (const l of j.lines || []) {
       const text = clean(l.text);
       const part = clean(l.part, 80);
-      const amount = cents(l.amount, 'A line\'s amount');
+      // A line may be a discount, so its amount can be below zero. Nothing else can.
+      if (l.amount != null && l.amount !== '' && !Number.isInteger(l.amount)) throw new Problem('A line\'s amount is not an amount.');
+      const amount = l.amount == null || l.amount === '' ? null : l.amount;
       if (!text && !part && amount == null) continue;
       const qty = l.qty == null || l.qty === '' ? null : Number(l.qty);
       if (qty != null && !(qty > 0 && qty < 10000)) throw new Problem('A quantity is not a number.');
@@ -69,7 +71,9 @@ export function cleanVisit(input) {
   if (fees) v.fees = fees;
   if (tax) v.tax = tax;
   if (input.costPending) v.costPending = true;
-  if (clean(input.note, 600)) v.note = clean(input.note, 600);
+  if (clean(input.note, 1000)) v.note = clean(input.note, 1000);
+  // How many pictures of the invoice are kept with the visit, in the private repository.
+  if (Number.isInteger(input.pictures) && input.pictures > 0 && input.pictures <= 12) v.pictures = input.pictures;
   v.source = input.source || 'hand';
   return v;
 }

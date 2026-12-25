@@ -6,10 +6,14 @@ import {
   CAR, READINGS, DELETED, visitPath, visitIdOf,
   serializeVisit, serializeCar, serializeReadings, serializeDeleted,
   readVisit, readCar, readReadings, readDeleted,
+  requestPath, requestIdOf, sentPicture, pictureOwner, serializeRequest, readRequest,
 } from './files.js';
 import { mergeRecords, isBlankCar } from './merge.js';
 
 const README = '# Car records\n\nThis repository holds the records for the Car app. The app reads and writes the files here;\nthere is no need to edit them by hand.\n';
+
+/** The file that starts the reader robot in the private repository. The owner adds it once. */
+export const READER_FILE = '.github/workflows/read-invoice.yml';
 
 const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 
@@ -23,18 +27,27 @@ function describe(device, changed, removed, other) {
 
 /**
  * local:  the records as this device has them now ({ car, itemNotes, visits, readings, deleted })
- * base:   { head, files: { path: hash } } as of the last successful sync, or {}
+ * base:   what the last successful sync returned as `base`, or {}
+ * outbox: invoices waiting to go to the reader, each { id, at, day, shop, pictures: [base64 of a cut picture] },
+ *         where `day` is the date on the device when it was sent
+ * asks:   what the owner asked about a request already sent, each { id, what: 'discard' | 'again' }
  *
- * Returns { state, changed, base, sent, received, unreadable }:
- *   state       the merged records
- *   changed     whether they differ from what this device had
- *   base        what to remember for next time
- *   sent        how many files changed on GitHub; received: how many things changed on this device
- *   unreadable  files on GitHub this version of the app could not read. They are left exactly as
- *               they are, and this device's copy of them is neither changed nor sent.
+ * Returns { state, changed, base, sent, received, unreadable, sentRequests, doneAsks }:
+ *   state         the merged records
+ *   changed       whether they differ from what this device had
+ *   base          what to remember for next time: { head, files, inbox, pictures, reader }, where
+ *                 inbox is { path: { sha, request } } for the requests waiting on GitHub, pictures is
+ *                 { path: hash } for the pictures kept with visits, and reader says whether the
+ *                 reader robot's file is in the repository
+ *   sent          how many files changed on GitHub; received: how many things changed on this device
+ *   unreadable    files on GitHub this version of the app could not read. They are left exactly as
+ *                 they are, and this device's copy of them is neither changed nor sent.
+ *   sentRequests  ids from the outbox that need not be kept on this device any longer
+ *   doneAsks      ids from `asks` that have been dealt with
  * Changes made on GitHub by another device while this runs are picked up by trying again.
  */
-export async function syncRecords({ client, local, base = {}, device = '', branch = 'main', now = new Date().toISOString() }) {
+export async function syncRecords({ client, local, base = {}, device = '', branch = 'main', now = new Date().toISOString(), outbox = [], asks = [] }) {
+  const uploaded = new Map();     // pictures already stored on GitHub by an earlier attempt
   for (let attempt = 1; attempt <= 4; attempt += 1) {
     let head = await client.head(branch);
     if (!head) {
@@ -139,6 +152,68 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
       put('clashes/' + lost.id + '-' + stamp + '.json', serializeVisit(lost));
     }
 
+    // ---- invoices on their way to the reader, and the pictures kept with visits ----
+    const del = (path) => entries.push({ path, mode: '100644', type: 'blob', sha: null });
+    const here = new Set(state.visits.map((v) => v.id));
+    const gone = new Set((state.deleted || []).filter((d) => d.kind === 'visit' && !here.has(d.id)).map((d) => d.id));
+    const inbox = {};
+    const dropped = new Set();
+    const sentRequests = [];
+    const doneAsks = [];
+
+    for (const ask of asks) {
+      const path = requestPath(ask.id);
+      doneAsks.push(ask.id);
+      if (!theirFiles.has(path)) continue;                       // read, or gone, in the meantime
+      if (ask.what === 'discard') {
+        dropped.add(ask.id);
+        if (!other.includes('invoice discarded')) other.push('invoice discarded');
+      } else if (ask.what === 'again') {
+        // Changing the request is what starts the reader again, whether it failed or never ran.
+        const request = readRequest(await client.blob(theirFiles.get(path)), ask.id);
+        if (request) {
+          const { error, failed, ...rest } = request;
+          const again = { ...rest, asked: now };
+          put(path, serializeRequest(again));
+          inbox[path] = { sha: await gitBlobSha(serializeRequest(again)), request: again };
+          other.push('invoice sent to be read again');
+        }
+      }
+    }
+    for (const queued of outbox) {
+      const path = requestPath(queued.id);
+      sentRequests.push(queued.id);
+      if (theirFiles.has(path) || here.has(queued.id) || gone.has(queued.id)) continue;   // there already, read, or thrown away
+      for (let n = 1; n <= queued.pictures.length; n += 1) {
+        const mark = queued.id + '/' + n;
+        if (!uploaded.has(mark)) uploaded.set(mark, await client.createBlob(queued.pictures[n - 1]));
+        entries.push({ path: sentPicture(queued.id, n), mode: '100644', type: 'blob', sha: uploaded.get(mark) });
+      }
+      // The pictures and the request go up in one change, so the reader never sees half of one.
+      const request = { v: 1, id: queued.id, at: queued.at, day: queued.day, by: device || 'A device', pages: queued.pictures.length, shop: queued.shop || '' };
+      put(path, serializeRequest(request));
+      inbox[path] = { sha: await gitBlobSha(serializeRequest(request)), request };
+      if (!other.includes('invoice sent to be read')) other.push('invoice sent to be read');
+    }
+    const pictures = {};
+    for (const [path, sha] of theirFiles) {
+      const id = requestIdOf(path);
+      if (id) {
+        if (dropped.has(id) || gone.has(id)) { del(path); continue; }
+        if (inbox[path]) continue;
+        const known = (base.inbox || {})[path];
+        const request = known && known.sha === sha ? known.request : readRequest(await client.blob(sha), id);
+        if (request) inbox[path] = { sha, request };
+        continue;
+      }
+      const sent = /^inbox\/(v[a-z0-9]{6,24})\//.exec(path);
+      if (sent && (dropped.has(sent[1]) || gone.has(sent[1]))) { del(path); continue; }
+      const owner = pictureOwner(path);
+      if (!owner) continue;
+      // A picture lives and dies with its visit.
+      if (gone.has(owner)) del(path); else pictures[path] = sha;
+    }
+
     let commit = head.commit;
     if (entries.length) {
       commit = await client.commit({ parent: head.commit, tree: head.tree, entries, message: describe(device, changed, removed, other) });
@@ -150,7 +225,10 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
       }
     }
 
-    return { state, changed: received > 0, base: { head: commit, files }, sent: entries.length, received, unreadable };
+    return {
+      state, changed: received > 0, sent: entries.length, received, unreadable, sentRequests, doneAsks,
+      base: { head: commit, files, inbox, pictures, reader: theirFiles.has(READER_FILE) },
+    };
   }
   throw new Error('The records kept changing while syncing. Try again in a moment.');
 }
