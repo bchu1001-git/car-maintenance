@@ -7,7 +7,7 @@
 // to its own folder and its own cache: it never answers for another app's files, never looks in
 // another app's cache, and never deletes one.
 
-const BUILD = '20261225-020437';
+const BUILD = '20261225-023612';
 const FILES = ['./', 'css/app.css', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/icon.svg', 'index.html', 'js/costs.js', 'js/dates.js', 'js/invoice.js', 'js/items.js', 'js/main.js', 'js/model.js', 'js/ops.js', 'js/pages.js', 'js/reader-setup.js', 'js/store.js', 'js/sync/auto.js', 'js/sync/files.js', 'js/sync/github.js', 'js/sync/hash.js', 'js/sync/merge.js', 'js/sync/sync.js', 'js/theme.js', 'js/ui/costs.js', 'js/ui/edit.js', 'js/ui/h.js', 'js/ui/home.js', 'js/ui/invoice.js', 'js/ui/item.js', 'js/ui/log.js', 'js/ui/parts.js', 'js/ui/rule.js', 'js/ui/settings.js', 'js/ui/sheets.js', 'js/ui/sync.js', 'js/version.js', 'manifest.webmanifest'];
 const CACHE = 'car-app-' + BUILD;
 const HOME = new URL('./', self.location).pathname;          // the folder this app is served from
