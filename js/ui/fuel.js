@@ -21,6 +21,14 @@ let showAll = false;        // every fill-up, not only the newest
 let picked = null;          // the point of the chart that is read out: { range, i }
 const checking = new Map(); // a receipt's id -> what is typed on the screen where its reading is checked
 
+/** Lets go of everything typed or picked here. Called when the app turns to another car. */
+export function forgetFuel() {
+  draft = null;
+  showAll = false;
+  picked = null;
+  checking.clear();
+}
+
 const HISTORY = 20;
 
 const blank = (ctx) => ({ date: ctx.today, miles: '', gallons: '', paid: '', station: F.stationNames(ctx.state)[0] || '', partial: false, missed: false });
@@ -262,8 +270,9 @@ function more(ctx, sum) {
       row(`Spent in ${Number(year) - 1}`, sum.spend.lastYear ? C.dollars(sum.spend.lastYear) : ''),
       row('An average month', sum.spend.perMonth == null ? '' : C.dollars(sum.spend.perMonth)),
       row('Spent since ' + D.my(sum.first), sum.spend.total !== sum.spend.year ? C.dollars(sum.spend.total) : '')),
-    h('p', { class: 'foot' }, `The car is rated ${rating}, with a ${f.tank} gallon tank. `,
-      h('button', { class: 'btn quiet', type: 'button', onclick: () => factsSheet(ctx) }, 'Change')),
+    // A car that was added later has no tank size or rating until someone gives them.
+    h('p', { class: 'foot' }, f.tank && rating ? `The car is rated ${rating}, with a ${f.tank} gallon tank. ` : 'The tank size and the rating are not set for this car yet. ',
+      h('button', { class: 'btn quiet', type: 'button', onclick: () => factsSheet(ctx) }, f.tank && rating ? 'Change' : 'Set them')),
   ];
 }
 

@@ -10,6 +10,7 @@ import { syncNote } from './sync.js';
 import { invoiceNote } from './invoice.js';
 import { versionsNote } from './versions.js';
 import { fuelChip, receiptNote } from './fuel.js';
+import { carName, othersDue } from './cars.js';
 
 export function home(ctx) {
   const { state, today } = ctx;
@@ -20,10 +21,11 @@ export function home(ctx) {
   const header = h('header', { class: 'top' },
     h('button', { class: 'odo', type: 'button', onclick: () => ctx.askOdometer() },
       h('span', { class: 'od' }, odo.last ? n0(odo.last.miles) : 'No miles yet'),
-      odo.last ? h('span', { class: 'od-unit' }, `mi · ${D.near(odo.last.date, today)}`) : null,
+      // The space is where the line may break when a long car name needs the room.
+      odo.last ? [' ', h('span', { class: 'od-unit' }, `mi · ${D.near(odo.last.date, today)}`)] : null,
       h('span', { class: 'od-guess' }, !odo.last ? 'Set the odometer' : odo.miles > odo.last.miles ? `About ${n0(odo.miles)} today · Update` : 'Update')),
     h('div', { class: 'top-side' },
-      h('a', { class: 'car', href: '#/settings', 'aria-label': `${state.car.name}: settings` }, state.car.name, icon('sliders')),
+      carName(ctx),
       fuelChip(ctx)));
 
   const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'What to show' },
@@ -32,13 +34,13 @@ export function home(ctx) {
 
   // A device with nothing on it: say how to start, and how to get records that exist already.
   if (!state.visits.length) {
-    return h('div', null, header, syncNote(), invoiceNote(ctx), receiptNote(), versionsNote(),
+    return h('div', null, header, syncNote(), invoiceNote(ctx), receiptNote(), versionsNote(), othersDue(ctx),
       h('div', { class: 'empty' }, h('b', null, 'Nothing logged yet'), 'Add your first visit with the + button, and the app will start counting from it.'),
-      syncConfig() ? null : h('a', { class: 'more', href: '#/settings' }, 'Get records you already have', icon('next')));
+      syncConfig() || ctx.cars.length > 1 ? null : h('a', { class: 'more', href: '#/settings' }, 'Get records you already have', icon('next')));
   }
   const body = view === 'next' ? nextVisits(ctx, odo) : everything(ctx);
 
-  return h('div', null, header, syncNote(), invoiceNote(ctx), receiptNote(), versionsNote(), seg, body);
+  return h('div', null, header, syncNote(), invoiceNote(ctx), receiptNote(), versionsNote(), othersDue(ctx), seg, body);
 }
 
 function nextVisits(ctx, odo) {

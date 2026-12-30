@@ -11,6 +11,7 @@ import { syncPanel } from './sync.js';
 import { syncConfig } from '../store.js';
 import { BUILD } from '../version.js';
 import { copyText } from '../copy.js';
+import { carsPanel } from './cars.js';
 
 export function settings(ctx) {
   const { state, today } = ctx;
@@ -26,6 +27,10 @@ export function settings(ctx) {
     try { await ctx.apply((s) => renameCar(s, name.value, ctx.now())); ctx.toast('Name saved.'); } catch (err) { ctx.toast(err.message); }
   };
 
+  const several = ctx.cars.length > 1;
+  // With more than one car, a copy's file says whose it is: car-records-blue-wagon-2026-12-30.json
+  const slug = several ? state.car.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) : '';
+  const copyName = `car-records-${slug ? slug + '-' : ''}${today}.json`;
   const startOver = async () => {
     const yes = await confirmSheet({ title: 'Start over from the files?', text: 'Everything typed into this browser is replaced by the records kept in the folder on this Mac.', yes: 'Start over', danger: true });
     if (!yes) return;
@@ -39,11 +44,12 @@ export function settings(ctx) {
     h('h2', { class: 'label' }, 'Look'),
     h('div', { class: 'seg', role: 'group', 'aria-label': 'Look' }, lookButton('auto', 'Match the device'), lookButton('light', 'Light'), lookButton('dark', 'Dark')),
 
-    h('h2', { class: 'label' }, 'Car'),
+    h('h2', { class: 'label' }, several ? 'This car' : 'Car'),
     h('form', { class: 'panel', onsubmit: rename, novalidate: true },
       h('label', { class: 'field first' }, h('span', null, 'Name'), name),
       state.car.model ? h('p', { class: 'foot' }, state.car.model) : null,
       h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'submit' }, 'Save the name'))),
+    carsPanel(ctx),
 
     h('h2', { class: 'label' }, 'Your pace'),
     h('section', { class: 'panel' },
@@ -71,8 +77,9 @@ export function settings(ctx) {
         ? 'Your records are kept on this device and in your private repository on GitHub. A saved copy holds the records only, never the key.'
         : 'Everything is kept in this browser on this device. Nothing is sent anywhere.'),
       h('div', { class: 'actions' },
-        h('button', { class: 'btn', type: 'button', onclick: async () => { const said = savedText(await saveFile(`car-records-${today}.json`, copyText(ctx.all, ctx.now()), 'application/json')); if (said) ctx.toast(said); } }, 'Save a copy of everything'),
-        ctx.local && !syncConfig() ? h('button', { class: 'btn danger', type: 'button', onclick: startOver }, 'Start over from the files on this Mac') : null),
+        h('button', { class: 'btn', type: 'button', onclick: async () => { const said = savedText(await saveFile(copyName, copyText(ctx.all, ctx.now(), { car: ctx.carId }), 'application/json')); if (said) ctx.toast(said); } }, several ? `Save a copy of ${state.car.name}` : 'Save a copy of everything'),
+        ctx.local && !syncConfig() && ctx.firstCar ? h('button', { class: 'btn danger', type: 'button', onclick: startOver }, 'Start over from the files on this Mac') : null),
+      several ? h('p', { class: 'note' }, 'A copy holds one car. Save one for each car you want a copy of.') : null,
       handsOver() ? h('p', { class: 'note' }, 'A sheet opens to ask where the copy goes. Choose Save to Files, then a folder you will find again.') : null),
     h('a', { class: 'more', href: '#/copy' }, 'Load a saved copy', icon('next')),
 

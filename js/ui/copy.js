@@ -14,6 +14,11 @@ import { isBlankCar } from '../sync/merge.js';
 // The copy that was chosen, while this screen is open: { name, copy, skipped }. It lives only here.
 let chosen = null;
 
+/** Lets go of the copy that was chosen. Called when the app turns to another car. */
+export function forgetCopy() {
+  chosen = null;
+}
+
 const count = (n, one, many) => `${n0(n)} ${n === 1 ? one : many}`;
 const title = (v) => [D.recorded(v.date, v.approx), v.shop].filter(Boolean).join(' · ');
 const line = (v) => [jobNames(v), v.miles != null ? `${n0(v.miles)} mi` : '', C.visitTotal(v) ? C.money(C.visitTotal(v)) : ''].filter(Boolean).join(' · ');
@@ -33,6 +38,12 @@ export function loadACopy(ctx) {
     try { text = await file.text(); } catch { return say('That file could not be opened.'); }
     const got = readCopy(text);
     if (!got.ok) return say(got.why);
+    // A copy holds one car. Loading it into another would mix two cars' records for good.
+    if (got.copy.carId !== ctx.carId) {
+      const named = got.copy.car && got.copy.car.name ? `“${got.copy.car.name}”` : 'another car';
+      const here = ctx.cars.some((c) => c.id === got.copy.carId);
+      return say(`That copy is of ${named}, not of ${ctx.state.car.name}. ` + (here ? 'Change to that car on Home, then load it.' : 'That car is not on this device, so the copy cannot be loaded here.'));
+    }
     chosen = { name: file.name, copy: got.copy, skipped: got.skipped };
     ctx.redraw();
   } });
@@ -89,7 +100,7 @@ export function loadACopy(ctx) {
     }
     const now = ctx.now();
     // A way back from this, in case the wrong file was chosen: how the records are now is kept first.
-    if (had) await keepBeforeLoad(copyText(ctx.all, now), now);
+    if (had) await keepBeforeLoad(copyText(ctx.all, now, { car: ctx.carId }), now);
     await ctx.apply((s) => loadCopy(s, copy, { all, now }));
     chosen = null;
     ctx.toast(had ? 'Loaded. How your records were is kept under Load a saved copy.' : 'Loaded.');

@@ -340,3 +340,26 @@ dialog.sheet.viewer { width: min(100%, 920px); }
 .facts .sum span:last-child { white-space: nowrap; text-align: right; }
 .label.first { margin-top: 12px; }
 .panel .btn.quiet.under { background: none; }
+
+/* More than one car */
+/* A long car name keeps its room: the odometer's "mi · date" goes under the number instead. */
+.top > .odo { flex: 0 1 auto; min-width: min-content; word-spacing: 4px; }
+.odo > span { word-spacing: normal; }
+.odo > .od-unit { margin-left: 0; }
+.top-side { flex: none; max-width: 55%; }
+.car { max-width: 100%; }
+.car-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.car .icon { flex: none; }
+button.car { border: 0; cursor: pointer; }
+.picks { margin-top: 14px; display: grid; gap: 8px; }
+.pick-car { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 13px 16px; border: 0; border-radius: 14px; background: var(--bg2); color: var(--ink); text-align: left; }
+.pick-car[aria-pressed="true"] { background: var(--acc-soft); }
+.pick-car .icon { flex: none; width: 20px; height: 20px; color: var(--acc); }
+.pick-text { display: grid; gap: 1px; min-width: 0; }
+.pick-text b { font-weight: 650; overflow-wrap: anywhere; }
+.pick-text span { color: var(--ink2); font-size: 14px; }
+.car-row { width: 100%; border-width: 1px 0 0; border-style: solid; border-color: var(--track); background: none; text-align: left; color: var(--ink); }
+.list > .car-row:first-child { border-top: 0; }
+.car-row:disabled { cursor: default; opacity: 1; }
+.more.danger { color: var(--due); }
+.sheet .kicker { margin-bottom: 4px; font-size: 13px; font-weight: 650; color: var(--acc); }

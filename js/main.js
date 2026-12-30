@@ -3,7 +3,7 @@
 import * as store from './store.js';
 import * as D from './dates.js';
 import * as M from './model.js';
-import { emptyState } from './ops.js';
+import { emptyState, newId } from './ops.js';
 import { h, icon } from './ui/h.js';
 import { home, items } from './ui/home.js';
 import { item } from './ui/item.js';
@@ -13,12 +13,13 @@ import { edit } from './ui/edit.js';
 import { settings, readings } from './ui/settings.js';
 import { odometerSheet, doneSheet, anyOpen } from './ui/sheets.js';
 import { ruleSheet } from './ui/rule.js';
-import { add, invoice, check, readerSetup } from './ui/invoice.js';
+import { add, invoice, check, readerSetup, forgetInvoice } from './ui/invoice.js';
 import { checkSetup } from './ui/alerts.js';
-import { loadACopy } from './ui/copy.js';
+import { loadACopy, forgetCopy } from './ui/copy.js';
 import { versions } from './ui/versions.js';
-import { fuel, fillupEdit, fuelDirty, startFillup, receipt, receiptCheck } from './ui/fuel.js';
-import { startAutoSync, onStatus, status, settled, invoicesNow, receiptsNow, readerReady, checkReady, checkNotes, clashesNow } from './sync/auto.js';
+import { fuel, fillupEdit, fuelDirty, startFillup, receipt, receiptCheck, forgetFuel } from './ui/fuel.js';
+import { addACar } from './ui/cars.js';
+import { startAutoSync, onStatus, status, settled, invoicesNow, receiptsNow, readerReady, checkReady, checkNotes, clashesNow, addCar, removeCar, tidyCars } from './sync/auto.js';
 
 // On this Mac the app is served by scripts/dev-server.mjs, which can hand it the records kept in a folder.
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -45,6 +46,7 @@ const ROUTES = [
   [/^\/alerts$/, checkSetup, 'home'],
   [/^\/edit\/([a-z0-9]+)$/, edit, 'log', true],
   [/^\/settings$/, settings, 'home'],
+  [/^\/cars\/new$/, addACar, 'home', true],
   [/^\/readings$/, readings, 'home'],
   [/^\/copy$/, loadACopy, 'home', true],
   [/^\/versions$/, versions, 'home'],
@@ -122,29 +124,48 @@ async function loadLocal() {
   try {
     const res = await fetch('/local/records', { cache: 'no-store' });
     if (!res.ok) return false;
-    await store.replace(await res.json());
+    await store.replaceFor(store.FIRST, await res.json());
     return true;
   } catch { return false; }
 }
 
+// What is typed or half done on a screen belongs to the car that was showing: it must not follow
+// the app to another car.
+function forgetScreens() {
+  forgetFuel();
+  forgetInvoice();
+  forgetCopy();
+}
+
+function go(hash, { replace = false } = {}) {
+  if (location.hash === hash) draw();
+  else if (replace) location.replace(hash);
+  else location.hash = hash;
+}
+
 function ctx() {
   const all = store.get();
+  const carId = store.shownCar();
   return {
     // A reading that has not been checked yet is not a visit: the screens see it only as `toCheck`.
     state: { ...all, visits: M.kept(all), toCheck: M.toCheck(all) },
     all,
+    // Every car on this device, the first one first. `state` holds kept visits only, like the one above.
+    cars: store.carIds().map((id) => { const s = store.stateOf(id); return { id, name: s.car.name, model: s.car.model || '', shown: id === carId, state: { ...s, visits: M.kept(s) } }; }),
+    carId,
+    firstCar: carId === store.FIRST,
+    switchCar(id, then = '#/') { forgetScreens(); store.show(id); go(then); },
+    async addCar(state) { forgetScreens(); const id = newId('c'); await addCar(id, state); return id; },
+    async removeCar(id) { forgetScreens(); await removeCar(id); },
     today: D.today(),
     now: () => new Date().toISOString(),
     local: LOCAL,
-    apply: store.apply,
+    // A change goes to the car this screen was drawn for, whatever is showing by the time it is saved.
+    apply: (change) => store.applyFor(carId, change),
     redraw: draw,
     toast,
     loadLocal,
-    go(hash, { replace = false } = {}) {
-      if (location.hash === hash) draw();
-      else if (replace) location.replace(hash);
-      else location.hash = hash;
-    },
+    go,
     askOdometer: () => odometerSheet(ctx()),
     // From the odometer question to the fill-up form, with the number that was typed.
     fillUp: (miles) => { const c = ctx(); startFillup(c, miles); c.go('#/fuel'); },
@@ -154,8 +175,10 @@ function ctx() {
 }
 
 let shown = null;
+let drawnFor = '';     // the car the screen was last drawn for
 function draw() {
   const r = route();
+  drawnFor = store.shownCar();
   const keep = r.path === shown ? window.scrollY : 0;
   view.replaceChildren(r.screen(ctx(), ...r.args));
   for (const a of tabs.querySelectorAll('[data-tab]')) {
@@ -188,14 +211,25 @@ async function start() {
   }
   // ?empty starts with nothing, the way a new phone does, for trying sync on this computer.
   const fresh = new URLSearchParams(location.search).has('empty');
-  if (!s && !(!fresh && (await loadLocal()))) await store.replace(emptyState());
+  if (!s && !(!fresh && (await loadLocal()))) await store.replaceFor(store.FIRST, emptyState());
+  await tidyCars();
 
   app.replaceChildren(tabs, h('div', { class: 'shell' }, view));
   draw();
   window.addEventListener('hashchange', draw);
   // The Fuel tab has a form at its top: a sync that lands while it is being typed in must not move the cursor.
   const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
-  store.onChange(() => { if (!route().form && !(route().path === '/fuel' && typing())) draw(); });
+  store.onChange((state, why) => {
+    // The car on screen was removed on another device: nothing typed for it can be kept.
+    if (why === 'sync' && store.shownCar() !== drawnFor) {
+      forgetScreens();
+      for (const dlg of document.querySelectorAll('dialog[open]')) dlg.close();
+      toast('That car was removed on another device.');
+      if (location.hash === '#/' || location.hash === '') draw(); else location.replace('#/');
+      return;
+    }
+    if (!route().form && !(route().path === '/fuel' && typing())) draw();
+  });
 
   // Home says so when a sync has failed, and stops saying so when one works. The screens that show
   // invoices on their way are redrawn when one of them moves on.

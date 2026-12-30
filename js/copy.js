@@ -18,10 +18,13 @@ export const MAX_COPY = 5 * 1024 * 1024;
 const isObject = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 const kept = (visits) => (visits || []).filter((v) => !v.review);
 
-/** The text of a copy of everything, saved at `now`. */
-export function copyText(state, now) {
+/**
+ * The text of a copy of one car's records, saved at `now`. `car` is the car's id when it is not
+ * the first one, so that a copy is never loaded into a different car by mistake.
+ */
+export function copyText(state, now, { car = '' } = {}) {
   return JSON.stringify({
-    app: 'Car', copy: COPY, saved: now, v: state.v || 1,
+    app: 'Car', copy: COPY, saved: now, v: state.v || 1, ...(car ? { carId: car } : {}),
     car: state.car, itemNotes: state.itemNotes || {}, visits: kept(state.visits), readings: state.readings || [], fillups: state.fillups || [], deleted: state.deleted || [],
   }, null, 2) + '\n';
 }
@@ -68,7 +71,8 @@ export function readCopy(text) {
   const car = readCar(JSON.stringify({ car: data.car, itemNotes: data.itemNotes == null ? {} : data.itemNotes }));
   return {
     ok: true, skipped,
-    copy: { saved: typeof data.saved === 'string' ? data.saved : null, car: car ? car.car : null, itemNotes: car ? car.itemNotes : {}, visits, readings, fillups },
+    // Which car the copy is of: '' for the first car, which is also what a copy from before says.
+    copy: { carId: typeof data.carId === 'string' ? data.carId : '', saved: typeof data.saved === 'string' ? data.saved : null, car: car ? car.car : null, itemNotes: car ? car.itemNotes : {}, visits, readings, fillups },
   };
 }
 

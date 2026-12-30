@@ -5,7 +5,7 @@ import * as D from '../dates.js';
 import * as M from '../model.js';
 import * as store from '../store.js';
 import { back, n0 } from './parts.js';
-import { status, syncNow, checkReady, checkNotes } from '../sync/auto.js';
+import { status, syncNow, checkReady, checkNotes, robotsCover } from '../sync/auto.js';
 import { appName } from '../reader-setup.js';
 import { CHECK_FILE, TODO_SECRET, RUNS, todoRepo, cleanZone, checkHour, checkWorkflowText, checkLinks } from '../check-setup.js';
 import { REMIND_AT } from '../alerts.js';
@@ -51,6 +51,12 @@ function going(ctx) {
 export function checkSetup(ctx) {
   const config = store.syncConfig();
   const head = [back('Settings', '#/settings'), h('h1', null, 'To-dos and the email')];
+  // Until the daily check is taught about the other cars' folders, it looks at the first car only.
+  if (!robotsCover()) {
+    head.push(h('div', { class: 'panel soon' },
+      h('div', { class: 'kicker' }, 'Not for this car yet'),
+      h('p', { class: 'note' }, `For now, the daily check looks at ${store.stateOf(store.FIRST).car.name} only. To-dos and the odometer email for your other cars come with the next version of the app.`)));
+  }
   const what = h('div', { class: 'panel' },
     h('div', { class: 'kicker' }, 'What it does'),
     h('p', { class: 'note' }, `Each morning a small program that GitHub runs in your private repository works out what is coming due, by the same rules as this app, and adds a to-do to the Home project in ToDo. Its title starts “Car:”, its date is the day the service is due, and it reminds you at ${REMIND_AT.replace(/^0/, '')} the next morning.`),

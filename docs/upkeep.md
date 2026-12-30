@@ -85,10 +85,26 @@ If a device is lost, delete the device key there and make a new one for the devi
 A device you stop using: press **Disconnect** in Settings first, or just delete the app. The
 records stay in `car-records`.
 
+## More than one car
+
+- **Add one:** Settings, **Add a car**. It needs a name; the rest can wait. It goes to
+  `car-records` and to every connected device at the next sync.
+- **Change car:** press the car's name at the top of Home and choose. Home, Log, Costs and Fuel
+  then show that car. With more than one car, Settings is opened from that same sheet.
+- **Where it is kept:** the first car's files stay where they were in `car-records`. Every other
+  car has a folder of its own inside `cars/`, with the same kinds of files in it.
+- **Remove one:** change to it, then Settings, **Remove** and its name. It goes from every device
+  at its next sync, with everything logged for it, and cannot be brought back in the app. The
+  first car cannot be removed.
+- **Not yet:** reading a picture of an invoice or a gas receipt, the to-dos and the odometer
+  email work for the first car only. For another car, type the visit or the fill-up in.
+
 ## A copy of your records
 
 The records are already in three places: `car-records` on GitHub, and each connected device.
-A saved copy is a fourth that does not depend on GitHub.
+A saved copy is a fourth that does not depend on GitHub. A copy holds one car: with more than one,
+the button names the car that is showing (**Save a copy of** and its name), and a copy can only be
+loaded back into the car it was saved from.
 
 - **Save one:** Settings, **Your records**, **Save a copy of everything**. It is one file named
   `car-records-` and the date. It holds the visits, the fill-ups, the odometer readings, the car's

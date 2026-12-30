@@ -269,6 +269,40 @@ export function renameCar(state, name, now) {
   return { ...state, car: { ...state.car, name: n, ...stamp(now) } };
 }
 
+// ---------- more than one car ----------
+
+/** No tank size and no rating yet: the usual ones belong to the car the app was first made for. */
+const NO_FUEL_FACTS = { tank: null, city: null, highway: null, combined: null };
+
+/**
+ * The records of a car that is being added. It needs a name; the model, the odometer today, and
+ * the tank size with the combined rating (both or neither) may be given. `id` is the car's own.
+ */
+export function newCar({ name, model, miles, tank, combined }, { today, now }) {
+  const n = clean(name, 40);
+  if (!n) throw new Problem('The car needs a name.');
+  const m = clean(model, 80);
+  let state = { ...emptyState(), car: { name: n, ...(m ? { model: m } : {}), rules: {}, fuel: { ...NO_FUEL_FACTS }, ...stamp(now) } };
+  const given = (v) => v != null && String(v).trim() !== '';
+  if (given(tank) !== given(combined)) throw new Problem('Give both the tank size and the rating, or leave both empty.');
+  if (given(tank)) state = setFuelFacts(state, { tank, combined }, now);
+  if (given(miles)) {
+    if (!Number.isInteger(miles) || miles < 0 || miles > 2000000) throw new Problem('Type the number on the odometer, in whole miles.');
+    state = addReading(state, { date: today, miles }, now);
+  }
+  return state;
+}
+
+/**
+ * Removes a car other than the first. The line goes into the FIRST car's records, which every
+ * device reads before anything else, so the car is let go of everywhere and never sent up again.
+ */
+export function removeCar(first, id, now) {
+  if (typeof id !== 'string' || !/^c[a-z0-9]{6,24}$/.test(id)) throw new Problem('That car cannot be removed.');
+  if ((first.deleted || []).some((d) => d.kind === 'car' && d.id === id)) return first;
+  return { ...first, deleted: [...(first.deleted || []), { kind: 'car', id, at: now }] };
+}
+
 // ---------- this car's own rules ----------
 
 /** One limit, such as { miles: 5000, months: 12 }: whole numbers above zero, miles first. Null when empty. */

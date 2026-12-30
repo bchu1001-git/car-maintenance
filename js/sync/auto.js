@@ -5,9 +5,9 @@
 import { today } from '../dates.js';
 import * as store from '../store.js';
 import { createClient, GitHubError } from './github.js';
-import { syncRecords } from './sync.js';
+import { syncAll, removedCars, FIRST } from './cars.js';
 import { NewerRecords, isReceipt, keptPicture, MAX_PAGES } from './files.js';
-import { restoreVisit } from '../ops.js';
+import { restoreVisit, removeCar as removeCarLine } from '../ops.js';
 import { mergeRecords } from './merge.js';
 
 /**
@@ -81,23 +81,31 @@ async function runSync() {
   set({ state: 'syncing' });
   let ok = false;
   try {
-    const snap = store.get();
-    const out = await syncRecords({
-      client: clientFor(config), local: snap, base: store.syncBase(), device: config.device, branch: config.branch || 'main',
-      outbox: store.queued(), asks: store.asked(),
-    });
+    // Every car this device has, as it is at this moment.
+    const snaps = new Map(store.carIds().map((id) => [id, store.stateOf(id)]));
+    const cars = {};
+    for (const [id, local] of snaps) cars[id] = { local, base: store.baseOf(id), outbox: store.queuedOf(id), asks: store.askedOf(id) };
+    const out = await syncAll({ client: clientFor(config), cars, device: config.device, branch: config.branch || 'main' });
     if (store.syncConfig() === config) {            // still connected to the same place
-      await store.dropQueued(out.sentRequests);
-      await store.dropAsks(out.doneAsks);
-      const current = store.get();
-      if (current !== snap) {
-        // Something was changed here while the sync ran: keep it, and send it with the next sync.
-        await store.replace({ ...current, ...mergeRecords(current, out.state).state }, 'sync');
-        again = true;
-      } else if (out.changed) {
-        await store.replace(out.state, 'sync');
+      // A car removed on another device is let go of here too. One added there is taken on.
+      for (const id of out.removed) await store.dropCar(id);
+      for (const [id, result] of Object.entries(out.cars)) {
+        if (!snaps.has(id)) { await store.addCar(id, result.state, 'sync'); await store.saveBaseFor(id, result.base); continue; }
+        if (store.stateOf(id) == null) continue;      // removed here while the sync ran
+        await store.dropQueuedFor(id, result.sentRequests);
+        await store.dropAsksFor(id, result.doneAsks);
+        const current = store.stateOf(id);
+        if (current !== snaps.get(id)) {
+          // Something was changed here while the sync ran: keep it, and send it with the next sync.
+          await store.replaceFor(id, { ...current, ...mergeRecords(current, result.state).state }, 'sync');
+          again = true;
+        } else if (result.changed) {
+          await store.replaceFor(id, result.state, 'sync');
+        }
+        await store.saveBaseFor(id, result.base);
       }
-      await store.saveBase(out.base);
+      // A car added here while the sync ran has not gone up yet.
+      if (store.carIds().some((id) => !snaps.has(id) && !out.cars[id])) again = true;
       set({ state: 'idle', at: Date.now(), failed: false, message: '', sent: out.sent, received: out.received, unreadable: out.unreadable });
       ok = true;
     }
@@ -115,18 +123,45 @@ async function runSync() {
   return ok;
 }
 
+// ---------- more than one car ----------
+
+/** Adds a car to this device and shows it. It goes to the repository with the next sync. */
+export async function addCar(id, state) {
+  await store.addCar(id, state);
+  store.show(id);
+  if (store.syncConfig()) syncNow();
+}
+
+/**
+ * Removes a car other than the first, with everything logged for it. The line that says so goes
+ * into the first car's records, so every other device lets go of the car at its next sync.
+ */
+export async function removeCar(id) {
+  const at = new Date().toISOString();
+  // The line first: if the app is closed between the two, the removal is finished at the next start.
+  await store.applyFor(FIRST, (first) => removeCarLine(first, id, at));
+  await store.dropCar(id, 'edit');
+  if (store.syncConfig()) syncNow();
+}
+
+/** Lets go of any car the first car's records say was removed. Run once when the app starts. */
+export async function tidyCars() {
+  const gone = removedCars(store.stateOf(FIRST));
+  for (const id of store.carIds()) if (gone.has(id)) await store.dropCar(id);
+}
+
 // ---------- invoices and gas receipts with the reader ----------
 
 let pollUntil = 0;
 let pollTimer = null;
 
-/** Everything sent to the reader that is not a visit or a fill-up yet, oldest first. */
-function sentNow() {
-  const leaving = new Set(store.asked().filter((a) => a.what === 'discard').map((a) => a.id));
-  const again = new Set(store.asked().filter((a) => a.what === 'again').map((a) => a.id));
-  const kept = new Set((((store.get() || {}).fillups) || []).map((f) => f.id));
-  const out = store.queued().map((q) => ({ id: q.id, at: q.at, pages: q.pictures.length, shop: q.shop || '', miles: q.miles == null ? null : q.miles, state: 'queued', error: '', reading: null }));
-  for (const { request: r } of Object.values(store.syncBase().inbox || {})) {
+/** Everything one car sent to the reader that is not a visit or a fill-up yet, oldest first. */
+function sentOf(car) {
+  const leaving = new Set(store.askedOf(car).filter((a) => a.what === 'discard').map((a) => a.id));
+  const again = new Set(store.askedOf(car).filter((a) => a.what === 'again').map((a) => a.id));
+  const kept = new Set((((store.stateOf(car) || {}).fillups) || []).map((f) => f.id));
+  const out = store.queuedOf(car).map((q) => ({ id: q.id, at: q.at, pages: q.pictures.length, shop: q.shop || '', miles: q.miles == null ? null : q.miles, state: 'queued', error: '', reading: null }));
+  for (const { request: r } of Object.values(store.baseOf(car).inbox || {})) {
     // A receipt whose fill-up has just been saved here is done, even before the next sync says so.
     if (leaving.has(r.id) || kept.has(r.id) || out.some((o) => o.id === r.id)) continue;
     const failed = !!r.error && !again.has(r.id);
@@ -135,6 +170,10 @@ function sentNow() {
   }
   return out.sort((a, b) => (a.at < b.at ? -1 : 1));
 }
+/** The same, for the car that is shown. */
+const sentNow = () => sentOf(store.shownCar());
+/** And for every car, which is what decides whether to keep looking for the reader's answer. */
+const sentAnywhere = () => store.carIds().flatMap(sentOf);
 
 /**
  * The invoices that have been sent but are not visits yet, oldest first. Each is
@@ -151,7 +190,7 @@ export const invoicesNow = () => sentNow().filter((s) => !isReceipt(s.id));
 export const receiptsNow = () => sentNow().filter((s) => isReceipt(s.id));
 
 /** Whether anything is with the reader, or on its way there, right now. */
-const beingRead = () => sentNow().some((s) => s.state === 'queued' || s.state === 'reading');
+const beingRead = () => sentAnywhere().some((s) => s.state === 'queued' || s.state === 'reading');
 
 /** How many pictures are kept with a visit or a fill-up, as of the last sync. */
 export function picturesKept(id) {
@@ -163,6 +202,11 @@ export function picturesKept(id) {
 
 /** Whether the reader robot's file is in the repository, as of the last sync. */
 export const readerReady = () => !!store.syncBase().reader;
+/**
+ * Whether the robots (the reader and the daily check) look at the car that is shown. For now they
+ * know the first car only: the others are theirs from the version that teaches them about folders.
+ */
+export const robotsCover = () => store.shownCar() === FIRST;
 
 /** Whether the daily check's file is in the repository, as of the last sync. */
 export const checkReady = () => !!store.syncBase().checker;
@@ -217,9 +261,10 @@ export function sendReceipt({ id, miles, pictures }) {
 // never says "Sent" for something that has not gone.
 const SEND_WAIT = 8000;
 async function send(entry) {
+  const car = store.shownCar();     // the car it was sent for, whatever is showing when the answer comes
   await store.queueInvoice(entry);
   pollUntil = Date.now() + POLL_FOR;
-  const went = syncNow().then(() => !store.queued().some((q) => q.id === entry.id), () => false);
+  const went = syncNow().then(() => !store.queuedOf(car).some((q) => q.id === entry.id), () => false);
   return Promise.race([went, new Promise((done) => setTimeout(() => done(false), SEND_WAIT))]);
 }
 
@@ -292,13 +337,13 @@ export function startAutoSync() {
     if (document.visibilityState === 'hidden') {
       hiddenAt = Date.now();
       if (unsent) syncNow();
-    } else if (unsent || status.state === 'error' || (hiddenAt && Date.now() - hiddenAt > BACK_AFTER) || sentNow().some((i) => i.state === 'reading')) {
+    } else if (unsent || status.state === 'error' || (hiddenAt && Date.now() - hiddenAt > BACK_AFTER) || sentAnywhere().some((i) => i.state === 'reading')) {
       syncNow();
     }
   });
   addEventListener('online', () => { if (store.syncConfig() && status.state === 'error') syncNow(); });
   store.onChange((state, why) => {
-    if (why === 'sync' || !store.syncConfig()) return;
+    if (why === 'sync' || why === 'switch' || !store.syncConfig()) return;
     unsent = true;
     clearTimeout(timer);
     timer = setTimeout(syncNow, AFTER_A_CHANGE);
@@ -306,7 +351,7 @@ export function startAutoSync() {
   if (store.syncConfig()) {
     set({ state: 'idle' });
     // An invoice sent in the last few minutes may be read any moment now.
-    if (sentNow().some((i) => (i.state === 'queued' || i.state === 'reading') && Date.now() - Date.parse(i.at) < 2 * POLL_FOR)) pollUntil = Date.now() + POLL_FOR;
+    if (sentAnywhere().some((i) => (i.state === 'queued' || i.state === 'reading') && Date.now() - Date.parse(i.at) < 2 * POLL_FOR)) pollUntil = Date.now() + POLL_FOR;
     syncNow();
   }
 }

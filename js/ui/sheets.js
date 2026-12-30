@@ -57,6 +57,8 @@ export function odometerSheet(ctx, { asked = false } = {}) {
 
   const dlg = h('dialog', { class: 'sheet', 'aria-label': 'Odometer' },
     h('form', { onsubmit: submit, novalidate: true },
+      // With more than one car, say whose odometer is meant.
+      ctx.cars && ctx.cars.length > 1 ? h('div', { class: 'kicker' }, state.car.name) : null,
       h('h2', null, 'What does the odometer say?'),
       odo.last
         ? h('p', { class: 'sub' }, `Last reading: ${n0(odo.last.miles)} on ${D.near(odo.last.date, today)}.`, odo.miles > odo.last.miles ? ` The app's guess for today is about ${n0(odo.miles)}.` : '')

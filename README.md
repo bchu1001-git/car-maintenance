@@ -1,6 +1,6 @@
 # Car
 
-A small web app that tracks one car's maintenance: what was done, what it cost, and what is coming due.
+A small web app that tracks a car's maintenance: what was done, what it cost, and what is coming due.
 
 - **Home** shows what is due and what is coming up, by miles or by date, whichever comes first.
 - **Log** holds every visit, with each job and its line items.
@@ -11,6 +11,9 @@ A small web app that tracks one car's maintenance: what was done, what it cost, 
   A picture of the gas receipt can be read into a fill-up instead of typing it: cut out what is
   personal, type the odometer, and check what was read before it is kept.
 - **Rules** for when each item is due can be changed per car.
+- **More than one car:** add a car in Settings and change car with its name at the top of Home.
+  Each car has its own log, costs, fuel and rules, and every car syncs to every connected device.
+  For now, reading a picture and the daily to-dos work for the first car only.
 - **Invoices:** hand it the shop's PDF or pictures of each page, cut out the parts that are
   personal (as many as there are), and it is read into a visit for you to check. Only the cut
   picture leaves the device. A reading of a visit that is already in the log takes its place.
@@ -18,7 +21,7 @@ A small web app that tracks one car's maintenance: what was done, what it cost, 
 - **To-dos:** a daily check that GitHub runs in that private repository adds a to-do to the ToDo app
   when something comes due, and asks for the odometer by email in a month when none was typed in.
 - **Offline:** it opens and takes changes with no connection.
-- **A saved copy** of everything can be kept as one file and loaded back in. Loading shows what it
+- **A saved copy** of a car's records can be kept as one file and loaded back in. Loading shows what it
   would change first, and never removes a visit.
 
 It is plain HTML, CSS and JavaScript, with no build step. The one piece of outside code is Mozilla's

@@ -13,7 +13,7 @@ import { alreadyLogged } from '../invoice.js';
 import { itemName } from '../items.js';
 import { keptPicture, MAX_PAGES } from '../sync/files.js';
 import { pagesFrom, turned, cutPicture, keptParts, anyCut, drawPart, drawJoin, JOIN, toBase64, isPdf, NoReader } from '../pages.js';
-import { status, syncNow, invoicesNow, readerReady, sendInvoice, askAbout, loadPicture, ago } from '../sync/auto.js';
+import { status, syncNow, invoicesNow, readerReady, robotsCover, sendInvoice, askAbout, loadPicture, ago } from '../sync/auto.js';
 import { KEY_PAGE, SECRET_NAME, READER_FILE, appName, workflowText, setupLinks } from '../reader-setup.js';
 import { back, n0, jobNames } from './parts.js';
 import { show, confirmSheet } from './sheets.js';
@@ -109,6 +109,11 @@ export function invoiceNote(ctx) {
 
 let work = null;     // what is being prepared: { way, pages: [{ canvas, top, bottom, gaps, bars, none }], at, step, shop, kind }
 
+/** Lets go of pages that were being cut. Called when the app turns to another car. */
+export function forgetInvoice() {
+  work = null;
+}
+
 // What differs between the things that can be sent to the reader. An invoice is the usual one; the
 // Fuel tab hands in its own for a gas receipt (js/ui/fuel.js).
 //   before()          extra fields for the last step, above the Send button
@@ -168,6 +173,15 @@ export function invoice(ctx, way = INVOICE) {
         h('div', { class: 'kicker' }, 'Connect this device first'),
         h('p', { class: 'note' }, way.connect),
         h('div', { class: 'actions' }, h('a', { class: 'btn main', href: '#/settings' }, 'Open Settings'))));
+    return root;
+  }
+  if (!robotsCover()) {
+    // Until the reader is taught about the other cars' folders, it reads for the first car only.
+    root.append(back('Back', way.home), h('h1', null, way.title),
+      h('div', { class: 'panel' },
+        h('div', { class: 'kicker' }, 'Not for this car yet'),
+        h('p', { class: 'note' }, `For now, pictures are read for ${store.stateOf(store.FIRST).car.name} only. Reading for your other cars comes with the next version of the app. Until then, type it in.`),
+        h('div', { class: 'actions' }, h('a', { class: 'btn main', href: way.home }, 'Back'))));
     return root;
   }
   if (!readerReady()) {
