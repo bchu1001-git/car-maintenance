@@ -30,7 +30,8 @@ test('a copy holds the records and reads back the same', () => {
   assert.deepEqual(got.copy.readings, state.readings);
   assert.equal(got.copy.car.name, state.car.name);
   const text = JSON.parse(copyText(state, T1));
-  assert.deepEqual([text.app, text.copy], ['Car', COPY]);
+  assert.deepEqual([text.app, text.copy], ['Car', 1]);      // one car is still written as shape 1
+  assert.equal(COPY, 2);
 });
 
 test('a reading of an invoice that nobody has checked is not in a copy, and is not loaded from one', () => {

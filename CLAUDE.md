@@ -74,8 +74,11 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   the pages the owner is sent to, and what a reader's file is started by (`readerPaths`). Pure. `js/pages.js`: a chosen file into page pictures, and a
   page into its cut picture (device code: it draws on a canvas; `keptParts` and `anyCut` in it are
   pure and tested).
-- `js/copy.js`: a saved copy of the records: its text, reading one back, what loading it would
-  change, and loading it. Pure.
+- `js/copy.js`: a saved copy of the records, of one car or of every car: its text, reading one
+  back, what loading it would change, loading it, and the records of a car that is added back
+  from one. Pure.
+- `js/phone-setup.js`: connecting someone else's phone: the page that makes a key for it, the
+  page that lists the keys, and the app's own address. Pure.
 - `js/alerts.js`: what the daily check writes and when: the to-dos that are owed, their wording, the
   check's own file (`alerts.json`), the odometer email and reading a reply to it. Pure.
   `js/todo-feed.js`: adding to-dos to the ToDo app's shared file (`state.json`). Pure.
@@ -109,7 +112,8 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   what sending does), so the Fuel tab uses the same steps for a gas receipt.
   `alerts.js` is the screen "To-dos and the email": the check's setup steps and what it last did.
   `copy.js` is "Load a saved copy". `versions.js` is "Two versions of a visit", and the line on
-  Home that leads to it.
+  Home that leads to it. `phones.js` is "Connect another phone": the steps for the phone of
+  someone who shares the cars.
   `cars.js` is everything for more than one car: the car's name on Home, the sheet "Which car?",
   Settings' list of cars, "Add a car", removing one, and Home's line for another car with
   something due.
@@ -180,8 +184,26 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   written without any `@`, so it can never mention anyone.
 - A new car has no tank size and no rating (`car.fuel` holds nulls) until someone gives them:
   the usual ones in `fuel.js` are the first car's. The Fuel tab leaves out what needs them.
-- A saved copy holds one car. It carries `carId` when it is not the first car's, and loading it
-  into any other car is refused.
+- A saved copy is one file for every car (`copyAllText`). With one car it is written exactly as
+  it always was, shape 1. With more it is shape 2: the first car at the top, written as shape 1
+  writes it, and each other car under `others` with its `carId`. The first car stays at the top
+  on purpose: a version from before this then reads the number and says to update, instead of
+  calling the file something else. `readCopy` gives every car as `cars`; one under `others` that
+  cannot be read is counted in `lost` and left out. A shape 1 file of one car still loads.
+- A car's part of a copy only ever goes into the car with that id; nothing lets a part be loaded
+  into another car, which would mix two cars for good. The load screen works on the car that is
+  showing and lists the rest. The first car has the same id in every set of records, so the
+  screen says so when the copy calls it by another name.
+- A car that is in a copy and not on the device can be added from it (`carFromCopy`). It keeps
+  its own id (`idForAdded`), so two devices loading one copy end up with one car, unless the
+  first car's records say that id was removed: a removed id never comes back, so the car returns
+  under a new one. The screen refuses when a car of the same name is on the device already,
+  which is what stops the same removed car being added twice.
+- Another person's phone is one more device on the same repository: there are no accounts and no
+  roles in the app, and everyone connected can change everything. Each such phone gets a device
+  key of its own, made by the repository's owner (GitHub lets nobody else make one for a private
+  repository), so that one phone can be taken away by deleting its key. The app never sends,
+  shows or stores a key for another device; the owner carries it across himself.
 - Screens are built with `h()` from `js/ui/h.js`. Never put outside text into `innerHTML`.
 - Colors come only from the tokens at the top of `css/app.css`. The page's security policy blocks
   inline styles and scripts; set a width or a variable from JavaScript with `el.style`.
@@ -242,8 +264,8 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   keeps its stamp, so a newer version elsewhere still wins (`restoreVisit` in `ops.js`). A reading
   that was removed cannot return under its old id, because a reading's removal is for good in
   `merge.js`; it returns under a new one (`restoreReading`). A copy never holds the device key, a
-  picture, or a reading nobody has checked. It carries `app: 'Car'` and `copy: 1`; a higher number
-  is refused, and a copy saved before copies had a number is still read. Just before a load, the
+  picture, or a reading nobody has checked. It carries `app: 'Car'` and `copy` (1 or 2, see above); a number
+  above `COPY` is refused, and a copy saved before copies had a number is still read. Just before a load, the
   records as they are go into IndexedDB under `before` (one slot, this device only, never synced),
   and the same screen offers them back.
 - A file the app makes is saved through `saveFile` in `js/ui/parts.js` and nowhere else. On an
@@ -360,14 +382,15 @@ Everything in the first plan is built, and so are the Fuel tab and reading a pho
 receipt into a fill-up. Dropped by the owner: a to-do when miles per gallon falls (he reads
 the chart instead). Talked about and left for later: warranties, tread depth.
 
-More cars and more people, in three steps. Step 1 is built: cars in the app and in sync. Step 2
-is built: the reader and the daily check for every car. It needs one change by the owner on
-GitHub, to a reader's file added before it: the new line (see `docs/upkeep.md`). Still to build,
-on the owner's go-ahead:
+More cars and more people, in three steps, all built. Step 1: cars in the app and in sync.
+Step 2: the reader and the daily check for every car. It needs one change by the owner on
+GitHub, to a reader's file added before it: the new line (see `docs/upkeep.md`). Step 3: the
+steps for someone else's phone (Settings, Connect another phone), one saved copy for every car,
+a removed car added back from a copy, and the guides. The owner chose one shared repository:
+everyone connected sees and can change every car.
 
-- Step 3, other people's phones and finishing: a guide for connecting someone else's phone with a
-  device key of its own, a saved copy that holds every car, and the two guides brought up to date.
-  The owner chose one shared repository: everyone connected sees and can change every car.
+Not built, and only talked about: to-dos or the odometer email for anyone but the owner, a place
+of service (Costco, a shop) that differs from car to car, and one screen with every car's to-dos.
 
 ## Known limits
 
@@ -460,3 +483,18 @@ on the owner's go-ahead:
   on GitHub. A reply to that email is answered and nothing is saved.
 - The test email and the test to-do are about the first car only.
 - The to-dos screen shows the car that is showing. There is no one screen for every car's.
+- The copy of every car, adding a car back from a copy and the screen "Connect another phone"
+  were tested in Node and in Chromium against the pretend GitHub, with made-up cars. None of it
+  has been seen on an iPhone or against real GitHub, and no second person's phone has been
+  connected yet. The link that opens GitHub's new-key page with the name filled in is of the
+  same kind as the three the owner has used; this one has not been opened.
+- Everything another person's phone does shows on GitHub as done by the owner, because the key
+  is the owner's. Only the name typed under "This device" tells the phones apart.
+- The to-dos and the odometer email go to the owner only, for every car. Another person sees
+  what is due on Home and nowhere else.
+- "Before the last load" holds one car's records before the last load, and shows only while that
+  car is the one showing. Loading two cars from one file keeps the way back for the second only.
+- A car added back from a copy returns without its kept pictures, and under a new id when it had
+  been removed, so the to-dos written for it before are not connected to it.
+- A device that loads a copy before it is connected, and then connects, lets go of any car the
+  repository says was removed. Loading the copy again afterwards offers to add it.

@@ -60,7 +60,7 @@ function connectForm(ctx) {
   };
 
   return h('form', { onsubmit: submit, novalidate: true },
-    h('p', { class: 'note' }, 'Connect this device to your private repository on GitHub and your records stay the same on every device. Until then, ',
+    h('p', { class: 'note' }, 'Connect this device to the private repository on GitHub that holds the records, and they stay the same on every connected device. Until then, ',
       count ? `your ${many(count, 'visit is', 'visits are')} on this device only.` : 'anything you add is on this device only.'),
     h('label', { class: 'field' }, h('span', null, 'Private repository ', h('em', null, 'as owner/name')), repo),
     h('label', { class: 'field' }, h('span', null, 'Device key ', h('em', null, 'sent only to GitHub')), key),

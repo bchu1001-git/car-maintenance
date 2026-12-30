@@ -61,7 +61,7 @@ export function carsPanel(ctx) {
       title: `Remove ${mine.name}?`,
       text: 'Every visit, fill-up and reading logged for it is removed from this device'
         + (syncConfig() ? ', from your private repository, and from every other device at its next sync.' : '.')
-        + ' This cannot be undone. Your other cars are not touched.'
+        + ' This cannot be undone here: the only way back is a copy saved beforehand (Settings, Save a copy of everything). Your other cars are not touched.'
         // The daily check only ever adds to ToDo, so what it wrote for this car is the owner's to clear.
         + (((checkNotes() || {}).todos || []).length ? ' Car to-dos already written for it stay in ToDo until you delete them there.' : ''),
       yes: 'Remove this car', danger: true,

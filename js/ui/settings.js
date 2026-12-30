@@ -10,7 +10,7 @@ import { confirmSheet } from './sheets.js';
 import { syncPanel } from './sync.js';
 import { syncConfig } from '../store.js';
 import { BUILD } from '../version.js';
-import { copyText } from '../copy.js';
+import { copyAllText } from '../copy.js';
 import { carsPanel } from './cars.js';
 
 export function settings(ctx) {
@@ -28,9 +28,10 @@ export function settings(ctx) {
   };
 
   const several = ctx.cars.length > 1;
-  // With more than one car, a copy's file says whose it is: car-records-blue-wagon-2026-12-30.json
-  const slug = several ? state.car.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) : '';
-  const copyName = `car-records-${slug ? slug + '-' : ''}${today}.json`;
+  // One file holds every car. With one car it is the file it always was.
+  const copyName = `car-records-${today}.json`;
+  const everyCar = () => copyAllText(ctx.cars.map((c) => ({ id: c.id, state: c.state })), ctx.now());
+  const names = ctx.cars.map((c) => c.name);
   const startOver = async () => {
     const yes = await confirmSheet({ title: 'Start over from the files?', text: 'Everything typed into this browser is replaced by the records kept in the folder on this Mac.', yes: 'Start over', danger: true });
     if (!yes) return;
@@ -70,6 +71,7 @@ export function settings(ctx) {
     syncPanel(ctx),
     h('a', { class: 'more', href: '#/reader' }, 'Reading invoices', icon('next')),
     h('a', { class: 'more', href: '#/alerts' }, 'To-dos and the email', icon('next')),
+    syncConfig() ? h('a', { class: 'more', href: '#/phones' }, 'Connect another phone', icon('next')) : null,
 
     h('h2', { class: 'label' }, 'Your records'),
     h('section', { class: 'panel' },
@@ -77,9 +79,9 @@ export function settings(ctx) {
         ? 'Your records are kept on this device and in your private repository on GitHub. A saved copy holds the records only, never the key.'
         : 'Everything is kept in this browser on this device. Nothing is sent anywhere.'),
       h('div', { class: 'actions' },
-        h('button', { class: 'btn', type: 'button', onclick: async () => { const said = savedText(await saveFile(copyName, copyText(ctx.all, ctx.now(), { car: ctx.carId }), 'application/json')); if (said) ctx.toast(said); } }, several ? `Save a copy of ${state.car.name}` : 'Save a copy of everything'),
+        h('button', { class: 'btn', type: 'button', onclick: async () => { const said = savedText(await saveFile(copyName, everyCar(), 'application/json')); if (said) ctx.toast(said); } }, 'Save a copy of everything'),
         ctx.local && !syncConfig() && ctx.firstCar ? h('button', { class: 'btn danger', type: 'button', onclick: startOver }, 'Start over from the files on this Mac') : null),
-      several ? h('p', { class: 'note' }, 'A copy holds one car. Save one for each car you want a copy of.') : null,
+      several ? h('p', { class: 'note' }, `One file holds every car: ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}.`) : null,
       handsOver() ? h('p', { class: 'note' }, 'A sheet opens to ask where the copy goes. Choose Save to Files, then a folder you will find again.') : null),
     h('a', { class: 'more', href: '#/copy' }, 'Load a saved copy', icon('next')),
 

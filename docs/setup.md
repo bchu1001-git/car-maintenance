@@ -469,10 +469,13 @@ written.
 - **To publish a change later**, run `scripts/publish.sh "What changed"` in `~/Documents/Car/app`.
 - **The key lives only on the device.** It is never in a saved copy, never in the repository and
   never in the code.
-- **A copy of your records:** Settings, **Save a copy of everything** saves one file. On an iPhone
-  a sheet opens: choose **Save to Files** and a folder you will find again. Settings,
-  **Load a saved copy** shows what that file holds that your records do not, and brings it back.
-  It never removes a visit.
+- **A copy of your records:** Settings, **Save a copy of everything** saves one file, with every
+  car in it. On an iPhone a sheet opens: choose **Save to Files** and a folder you will find
+  again. Settings, **Load a saved copy** shows what that file holds that your records do not, and
+  brings it back. It never removes a visit.
+- **Someone else's phone:** a person who shares the cars with you connects their phone to the same
+  `car-records`, with a key of its own that you make. Settings, **Connect another phone** has the
+  steps, and so does [upkeep.md](upkeep.md).
 - **Looking after it** over the years (the keys, a new phone, what to do when something outside
   the app changes) is in [upkeep.md](upkeep.md).
 

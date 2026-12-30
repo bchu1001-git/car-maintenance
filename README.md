@@ -15,6 +15,9 @@ A small web app that tracks a car's maintenance: what was done, what it cost, an
   Each car has its own log, costs, fuel and rules, and every car syncs to every connected device.
   Pictures are read for the car that is showing, and the daily to-dos and the odometer email
   cover every car, with the car's name in the title once there is more than one.
+- **More than one person:** someone who shares the cars connects their phone to the same private
+  repository, with a key of its own that the repository's owner makes and can take away again.
+  They need no GitHub account. Settings, **Connect another phone** has the steps.
 - **Invoices:** hand it the shop's PDF or pictures of each page, cut out the parts that are
   personal (as many as there are), and it is read into a visit for you to check. Only the cut
   picture leaves the device. A reading of a visit that is already in the log takes its place.
@@ -22,8 +25,9 @@ A small web app that tracks a car's maintenance: what was done, what it cost, an
 - **To-dos:** a daily check that GitHub runs in that private repository adds a to-do to the ToDo app
   when something comes due, and asks for the odometer by email in a month when none was typed in.
 - **Offline:** it opens and takes changes with no connection.
-- **A saved copy** of a car's records can be kept as one file and loaded back in. Loading shows what it
-  would change first, and never removes a visit.
+- **A saved copy** of everything, every car included, can be kept as one file and loaded back in.
+  Loading shows what it would change first, car by car, and never removes a visit. A car that was
+  removed can be added back from a copy.
 
 It is plain HTML, CSS and JavaScript, with no build step. The one piece of outside code is Mozilla's
 pdf.js, kept in `vendor/pdfjs` under its own license, which opens PDFs on the device. The app is served by

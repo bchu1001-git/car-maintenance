@@ -16,6 +16,7 @@ import { ruleSheet } from './ui/rule.js';
 import { add, invoice, check, readerSetup, forgetInvoice } from './ui/invoice.js';
 import { checkSetup } from './ui/alerts.js';
 import { loadACopy, forgetCopy } from './ui/copy.js';
+import { anotherPhone } from './ui/phones.js';
 import { versions } from './ui/versions.js';
 import { fuel, fillupEdit, fuelDirty, startFillup, receipt, receiptCheck, forgetFuel } from './ui/fuel.js';
 import { addACar } from './ui/cars.js';
@@ -49,6 +50,7 @@ const ROUTES = [
   [/^\/cars\/new$/, addACar, 'home', true],
   [/^\/readings$/, readings, 'home'],
   [/^\/copy$/, loadACopy, 'home', true],
+  [/^\/phones$/, anotherPhone, 'home', false],
   [/^\/versions$/, versions, 'home'],
 ];
 
@@ -155,7 +157,13 @@ function ctx() {
     carId,
     firstCar: carId === store.FIRST,
     switchCar(id, then = '#/') { forgetScreens(); store.show(id); go(then); },
-    async addCar(state) { forgetScreens(); const id = newId('c'); await addCar(id, state); return id; },
+    // `id` is given only when a car comes back from a saved copy under the id it had.
+    async addCar(state, id = newId('c')) {
+      if (store.carIds().includes(id)) throw new Error('That car is on this device already.');
+      forgetScreens();
+      await addCar(id, state);
+      return id;
+    },
     async removeCar(id) { forgetScreens(); await removeCar(id); },
     today: D.today(),
     now: () => new Date().toISOString(),

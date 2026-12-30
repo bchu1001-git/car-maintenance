@@ -58,7 +58,7 @@ the old spreadsheet in. None of them is needed to run, test or publish the app.
 
 ## The keys
 
-Four keys exist. None of them is in the code, and none is in a saved copy of the records.
+Four kinds of key exist. None of them is in the code, and none is in a saved copy of the records.
 
 | Key | Where it is kept | Used | If it stops working |
 | --- | --- | --- | --- |
@@ -75,6 +75,10 @@ repository only, with **Contents** set to **Read and write** and nothing else.
 
 If a device is lost, delete the device key there and make a new one for the devices you still have.
 
+A phone that belongs to someone else has a device key of its own, named
+`Car records, another phone` unless you changed the name. It is kept in the app on that phone and
+nowhere else. See **Someone else's phone** below.
+
 ## A new phone or computer
 
 1. Open the app's address, `https://YOUR-USERNAME.github.io/car-maintenance/`, in Safari.
@@ -85,6 +89,51 @@ If a device is lost, delete the device key there and make a new one for the devi
 A device you stop using: press **Disconnect** in Settings first, or just delete the app. The
 records stay in `car-records`.
 
+## Someone else's phone
+
+For someone who shares the cars with you. Their phone connects to the same `car-records`, so they
+see every car and can add, change and remove anything, as you can. They need no GitHub account:
+the phone uses a key that you make, and that you can take away again. GitHub only lets the owner
+of a private repository make a key of this kind for it, so the key is always made by you.
+
+The same steps are in the app, with buttons: Settings, **Connect another phone**.
+
+1. **Make a key for that phone.** In a browser that is signed in to GitHub as you, open
+   https://github.com/settings/personal-access-tokens/new?name=Car+records%2C+another+phone&expires_in=none&contents=write
+   Under **Repository access**, choose **Only select repositories**, then pick `car-records`.
+   Check that **Contents** says **Read and write**. Click **Generate token** and copy the key.
+   The page names the key `Car records, another phone`; change the name there if you want to tell
+   the keys apart later. By hand: on GitHub press your picture, then **Settings**,
+   **Developer settings**, **Personal access tokens**, **Fine-grained tokens**,
+   **Generate new token**, and under **Expiration** choose **No expiration**.
+2. **Get the key to that phone.** It is too long to type. Send it so that only that person gets
+   it: AirDrop when you are together, or a message to them alone. Not a group chat, and not email.
+3. **Put the app on that phone.** In Safari on that phone, open
+   `https://YOUR-USERNAME.github.io/car-maintenance/`. Tap **Share**, then **Add to Home Screen**
+   (tap **View More** at the bottom of the list if it is not shown), then **Add**. Open **Car**
+   from the Home Screen from then on.
+4. **Connect it.** In the app on that phone, tap the car's name at the top of Home and scroll to
+   **Sync**. **Private repository:** `YOUR-USERNAME/car-records`. **Device key:** paste the key.
+   **This device:** a name that tells it apart from yours, such as `iPhone 2`; it labels the
+   changes made on that phone. Tap **Connect**. Every car arrives in a few seconds.
+5. **Delete the message** the key was sent in. The key stays inside the app on that phone.
+
+What that phone gets: every car, with its log, costs, fuel and rules, and it can send invoices and
+gas receipts to be read. A car added on either phone shows on both.
+
+What it does not get: the to-dos and the odometer email. For every car, the to-dos go to your
+ToDo and the email goes to you, because both belong to the owner of `car-records`. On that phone,
+what is due shows on Home.
+
+On GitHub, everything that phone does shows as done by you, because the key is yours. The name
+typed under **This device** is what tells the phones apart: open `car-records`, press
+**Commits**, and each line starts with the device that made it.
+
+**To take a phone away:** open https://github.com/settings/personal-access-tokens, find its key
+by name, and delete it. That phone can no longer send or receive anything, and the app on it says
+**GitHub did not accept the key.** What it already holds stays on it until the app is deleted
+from that phone.
+
 ## More than one car
 
 - **Add one:** Settings, **Add a car**. It needs a name; the rest can wait. It goes to
@@ -94,8 +143,8 @@ records stay in `car-records`.
 - **Where it is kept:** the first car's files stay where they were in `car-records`. Every other
   car has a folder of its own inside `cars/`, with the same kinds of files in it.
 - **Remove one:** change to it, then Settings, **Remove** and its name. It goes from every device
-  at its next sync, with everything logged for it, and cannot be brought back in the app. The
-  first car cannot be removed.
+  at its next sync, with everything logged for it. The only way back is a copy saved beforehand
+  (see **A copy of your records**), so save one first. The first car cannot be removed.
 - **Reading a picture:** an invoice or a gas receipt is read for whichever car is showing when
   you send it. Change car first, then send.
 - **To-dos:** the daily check looks at every car. With one car a to-do is named as it always was.
@@ -134,14 +183,12 @@ Nothing needs changing for the daily check: its file is the same for one car or 
 ## A copy of your records
 
 The records are already in three places: `car-records` on GitHub, and each connected device.
-A saved copy is a fourth that does not depend on GitHub. A copy holds one car: with more than one,
-the button names the car that is showing (**Save a copy of** and its name), and a copy can only be
-loaded back into the car it was saved from.
+A saved copy is a fourth that does not depend on GitHub. One file holds every car.
 
 - **Save one:** Settings, **Your records**, **Save a copy of everything**. It is one file named
-  `car-records-` and the date. It holds the visits, the fill-ups, the odometer readings, the car's
-  details, your rules and your notes. It does not hold the device key, the pictures of invoices
-  and gas receipts, or a receipt that was read and not yet checked.
+  `car-records-` and the date. For every car it holds the visits, the fill-ups, the odometer
+  readings, the car's details, your rules and your notes. It does not hold the device key, the
+  pictures of invoices and gas receipts, or a receipt that was read and not yet checked.
   On an iPhone a sheet opens to ask where the copy goes: choose **Save to Files**, pick a folder
   you will find again (**On My iPhone** is a good one), and press **Save**. On a computer it goes
   to the browser's downloads.
@@ -150,9 +197,19 @@ loaded back into the car it was saved from.
   records do not, before anything changes. **Bring back what is missing** adds those and touches
   nothing else. **Go back to the copy** also puts back the visits and fill-ups that differ. Neither removes
   anything.
-- **A load can be gone back on.** How your records were just before the last load is kept on that
-  device, under **Before the last load** on the same screen. Open it to see what it would change,
-  or save it as a file.
+- **With more than one car** the screen first lists the cars in the file, and under them shows
+  what the copy would change for the car that is showing. Press another car in the list to turn
+  to it. Each car is loaded by itself, and a car's part of a copy only ever goes into that car.
+- **A car that was removed** shows in that list as **not on this device**, with **add** beside it.
+  Press it, then **Add this car**: it comes back as a car with everything the copy holds for it.
+  Its kept pictures do not come back, and neither do the to-dos already written for it.
+- **A file saved before this** holds one car and still loads. An older version of the app cannot
+  open a file with several cars in it and says to update.
+- **A load can be gone back on.** How a car's records were just before the last load is kept on
+  that device, under **Before the last load** on the same screen, when that car is showing. Open
+  it to see what it would change, or save it as a file. It holds the last load only.
+- **On a new or emptied device,** connect it first (Settings, **Sync**) and load a copy
+  afterwards. A car that `car-records` says was removed is let go of when a device connects.
 
 The pictures of invoices and gas receipts are only in `car-records`, under `pictures`. To keep those as well, open
 `car-records` on GitHub, press **Code**, then **Download ZIP**.
