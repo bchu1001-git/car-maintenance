@@ -450,6 +450,11 @@ written.
 - **To publish a change later**, run `scripts/publish.sh "What changed"` in `~/Documents/Car/app`.
 - **The key lives only on the device.** It is never in a saved copy, never in the repository and
   never in the code.
+- **A copy of your records:** Settings, **Save a copy of everything** saves one file. Settings,
+  **Load a saved copy** shows what that file holds that your records do not, and brings it back.
+  It never removes a visit.
+- **Looking after it** over the years (the keys, a new phone, what to do when something outside
+  the app changes) is in [upkeep.md](upkeep.md).
 
 ## If something goes wrong
 
@@ -460,6 +465,9 @@ written.
 | **That repository is public.** | Records only go to a private repository. Check the name. |
 | **No connection.** | Nothing to do. It tries again by itself. |
 | **Not synced.** on Home | The last sync did not work. Open Settings to see why. Your changes are safe on the device. |
+| **These records were saved by a newer version of the app.** | This device is running an older version. Close the app and open it again; it fetches the update. Nothing was changed. |
+| **A visit was changed on two devices** on Home | Two devices changed one visit before either had synced. Open it, look at both versions and choose one. |
+| **That file is not a copy saved by this app.** | Choose the file that **Save a copy of everything** made. Its name starts with `car-records`. |
 | GitHub shows **Page not found** for a link from the app | That browser is not signed in to GitHub as you. Do step 8d by hand in the browser where you use GitHub. |
 | **Set up the reader first** | The file from step 8d is not in `car-records`. Do step 8d, then press **Check again**. |
 | **Being read…** for more than five minutes | Open `car-records` on GitHub and press **Actions**. A red mark on the newest **Read invoices** run says what went wrong. Then press **Send it again** in the app. |
@@ -485,4 +493,8 @@ delete the `Car to-dos` key at https://github.com/settings/personal-access-token
 - It never removes a visit because the repository was emptied or made again. The visits on the
   device are sent up again.
 - If two devices change the same visit differently before syncing, the newer change is kept and the
-  other is saved in a `clashes` folder in `car-records`, so nothing is lost.
+  other is saved in a `clashes` folder in `car-records`, so nothing is lost. Home then shows
+  **A visit was changed on two devices**, where you choose between them. The one you do not choose
+  is removed from that folder.
+- It never writes to records that a newer version of the app has filed in a way it does not know.
+  It says so and waits to be updated.

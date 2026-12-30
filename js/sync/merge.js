@@ -3,7 +3,7 @@
 // Every visit carries `updated`, the car carries `updated`, and everything removed leaves a line in
 // `deleted` with the time. The newer one wins.
 
-import { visitPath } from './files.js';
+import { visitPath, serializeVisit } from './files.js';
 
 /** A time as a number, so that "…00Z" and "…00.000Z" compare as the same moment. Unknown is the oldest. */
 export const time = (stamp) => {
@@ -56,6 +56,8 @@ const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
  * Returns { state, clashes }. `clashes` are this device's versions that lost a real clash, so the
  * caller can keep them out of the way instead of throwing them away.
  */
+const sameButStamp = (a, b) => serializeVisit({ ...a, updated: undefined }) === serializeVisit({ ...b, updated: undefined });
+
 export function mergeRecords(mine, theirs, { base = {}, hashes = { mine: new Map(), theirs: new Map() }, unreadable = new Set(), now = new Date().toISOString() } = {}) {
   // What was removed, on either side: the later time for each.
   const gone = new Map();
@@ -93,7 +95,8 @@ export function mergeRecords(mine, theirs, { base = {}, hashes = { mine: new Map
     if (m && t && winner === t) {
       const mineHash = hashes.mine.get(path);
       const theirsHash = hashes.theirs.get(path);
-      if (was && mineHash && theirsHash && mineHash !== was && theirsHash !== was && mineHash !== theirsHash) clashes.push(m);
+      // The same change made on both sides is no clash: there is nothing to choose between.
+      if (was && mineHash && theirsHash && mineHash !== was && theirsHash !== was && mineHash !== theirsHash && !sameButStamp(m, t)) clashes.push(m);
     }
   }
   visits.sort((a, b) => byText(a.date, b.date) || byText(a.id, b.id));

@@ -240,6 +240,7 @@ dialog.sheet { max-height: calc(100dvh - 24px); overflow-y: auto; }
 .sync .repo + .note, .sync .repo + .problem { margin-top: 6px; }
 .sync .note + .note, .panel .note + .note { margin-top: 8px; }
 .panel .foot + .note { margin-top: 12px; }
+.panel .kicker.gap { margin-top: 18px; }
 .sync .foot { margin: 8px 0 0; }
 .sync-note { display: block; margin-top: 16px; padding: 11px 14px; border-radius: 13px; background: var(--due-soft); color: var(--due); font-size: 14px; }
 /* A newer version has arrived. Unlike a toast it stays, because the running page is still the old one. */

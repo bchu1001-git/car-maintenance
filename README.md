@@ -13,13 +13,17 @@ A small web app that tracks one car's maintenance: what was done, what it cost, 
 - **To-dos:** a daily check that GitHub runs in that private repository adds a to-do to the ToDo app
   when something comes due, and asks for the odometer by email in a month when none was typed in.
 - **Offline:** it opens and takes changes with no connection.
+- **A saved copy** of everything can be kept as one file and loaded back in. Loading shows what it
+  would change first, and never removes a visit.
 
 It is plain HTML, CSS and JavaScript, with no build step. The one piece of outside code is Mozilla's
 pdf.js, kept in `vendor/pdfjs` under its own license, which opens PDFs on the device. The app is served by
 GitHub Pages and added to a phone's Home Screen.
 
 This repository holds the code only. Records are kept on your own devices and in a private repository
-that only your devices can read. See [docs/setup.md](docs/setup.md) to set it up.
+that only your devices can read. See [docs/setup.md](docs/setup.md) to set it up, and
+[docs/upkeep.md](docs/upkeep.md) for looking after it: the keys, a new phone, a copy of your
+records, and what to do when something outside the app changes.
 
 ## Run it
 

@@ -1,0 +1,179 @@
+# Looking after the app
+
+What there is to look after once the app is running, and what to do when something changes.
+Setting it up the first time is in [setup.md](setup.md). Wherever you see `YOUR-USERNAME`, type
+your GitHub username.
+
+## What runs where
+
+| Piece | Where it runs | What it needs |
+| --- | --- | --- |
+| The app | In the browser on each device. GitHub Pages serves it from the public repository `car-maintenance`. | Nothing but its address. |
+| The records | The private repository `car-records`, with a full copy on every connected device. | A device key on each device. |
+| The reader | GitHub runs it inside `car-records` when the app sends an invoice. It is started by `.github/workflows/read-invoice.yml` there. | The secret `GEMINI_API_KEY` in `car-records`. |
+| The daily check | GitHub runs it inside `car-records` each morning. It is started by `.github/workflows/car-check.yml` there. | The secret `TODO_KEY` in `car-records`. |
+
+The reader and the daily check fetch their code from `car-maintenance` every time they run. So
+publishing a new version updates the app and both of them. The two start-up files in `car-records`
+only change when you edit them there.
+
+Nothing runs on your Mac. It is only needed to change the code and publish it.
+
+## The code on another Mac
+
+You need git (macOS offers to install it the first time you type `git` in Terminal) and a current
+version of Node for the tests (https://nodejs.org).
+
+```bash
+git clone https://github.com/YOUR-USERNAME/car-maintenance.git
+```
+
+```bash
+cd car-maintenance
+```
+
+```bash
+scripts/publish.sh --setup YOUR-USERNAME
+```
+
+The last line is done once per computer. It makes this copy publish under a GitHub "noreply"
+address, so no real email address reaches the public repository.
+
+Then, from that folder:
+
+- `node --test tests/*.test.js` runs every test, on made-up data.
+- `node scripts/dev-server.mjs` serves the app at http://localhost:5180 with a pretend GitHub, so
+  sync, reading an invoice and the daily check can all be tried with nothing leaving the computer.
+  `CLAUDE.md` lists the switches.
+- `scripts/publish.sh --check` runs the guard and the tests and sends nothing.
+- `scripts/publish.sh "What changed"` publishes. It asks for the publishing key each time and stores
+  nothing. If another computer has published since, it brings those changes in first.
+
+`CLAUDE.md` holds the rules the code keeps, written for whoever (or whichever AI assistant) changes
+it next. Read "Rules to keep" before changing how records are written or synced.
+
+What is not in the repository, and so does not come with a clone: your records, the pictures of
+invoices, the design notes and proofs from when the app was planned, and the scripts that brought
+the old spreadsheet in. None of them is needed to run, test or publish the app.
+
+## The keys
+
+Four keys exist. None of them is in the code, and none is in a saved copy of the records.
+
+| Key | Where it is kept | Used | If it stops working |
+| --- | --- | --- | --- |
+| Publishing key (`Car maintenance publishing`) | Your password manager. Pasted into Terminal at each publish. | Only when you publish. | Make a new one: [setup.md](setup.md) step 2. |
+| Device key (`Car records`) | In the app on each device, and your password manager. | At every sync. | The app says **GitHub did not accept the key.** Make a new one (step 5), press **Disconnect** in Settings, connect again. |
+| ToDo key (`Car to-dos`) | The secret `TODO_KEY` in `car-records`. | Each morning. | You get an email titled **Car: to-dos are not getting through**. Do steps 9b and 9c again with the same secret name. |
+| Reader key | The secret `GEMINI_API_KEY` in `car-records`. | When an invoice is read. | The app says **The reader has no key.** or gives a reason from the AI service. Make a new key (step 8b) and save it again (step 8c). |
+
+The three GitHub keys were made with no end date. GitHub still removes a key that has not been used
+for a year, which can happen to the publishing key. Making a new one takes a minute.
+
+See them all at https://github.com/settings/personal-access-tokens. Each should reach one
+repository only, with **Contents** set to **Read and write** and nothing else.
+
+If a device is lost, delete the device key there and make a new one for the devices you still have.
+
+## A new phone or computer
+
+1. Open the app's address, `https://YOUR-USERNAME.github.io/car-maintenance/`, in Safari.
+2. On an iPhone: **Share**, then **Add to Home Screen**.
+3. Open it, go to **Settings**, then **Sync**, and connect with `YOUR-USERNAME/car-records` and the
+   device key. Everything arrives in a few seconds.
+
+A device you stop using: press **Disconnect** in Settings first, or just delete the app. The
+records stay in `car-records`.
+
+## A copy of your records
+
+The records are already in three places: `car-records` on GitHub, and each connected device.
+A saved copy is a fourth that does not depend on GitHub.
+
+- **Save one:** Settings, **Your records**, **Save a copy of everything**. It is one file named
+  `car-records-` and the date. It holds the visits, the odometer readings, the car's details, your
+  rules and your notes. It does not hold the device key or the pictures of invoices.
+- **Load one:** Settings, **Load a saved copy**, then choose the file. The app shows what the copy
+  holds that your records do not, before anything changes. **Bring back what is missing** adds
+  those and touches nothing else. **Go back to the copy** also puts back the visits that differ.
+  Neither removes a visit, and both save a copy of your records as they are first.
+
+The pictures of invoices are only in `car-records`, under `pictures`. To keep those as well, open
+`car-records` on GitHub, press **Code**, then **Download ZIP**.
+
+GitHub also keeps every earlier state of `car-records`. Open the repository, press **Commits**,
+and each line is one sync, with the device that made it.
+
+## When the same visit was changed on two devices
+
+If two devices change one visit before either has synced, the newer change is the one in the log
+and the other is set aside. Home then shows **A visit was changed on two devices**. Open it, look at
+both, and choose. The one you do not choose is removed from `car-records`.
+
+## When something outside changes
+
+**The AI service retires the model the reader asks for.** The app says the service no longer knows
+the model. Change the one line `MODEL` in `robots/reader.mjs` to a current small model, try it on a
+made-up invoice (`CLAUDE.md` says how), and publish. Nothing in `car-records` needs to change.
+
+**GitHub retires a version of its own steps.** The two start-up files in `car-records` use
+`actions/checkout@v7`. When GitHub is about to retire it, the runs under **Actions** carry a
+warning for months first. Change the number in both files in `car-records` (edit them on GitHub),
+and in `js/reader-setup.js`, `js/check-setup.js` and `docs/setup.md` so a new setup gets the same.
+A test keeps the three the same.
+
+**The ToDo app changes how it writes its file.** The daily check reads the file's format number
+and writes nothing when it is not the one it knows. You get the email **Car: to-dos are not getting
+through**, saying so. `js/todo-feed.js` is the one place that knows the format; `tests/fake-todo.js`
+is the made-up file the tests use. Until it is fixed the app is unaffected; only the to-dos stop.
+
+**PDFs stop opening.** The part that opens them is Mozilla's pdf.js in `vendor/pdfjs`, held to its
+exact contents by the publish script. To update it, download the same two files of a newer version
+on purpose, read what changed, and change both checksums in `scripts/publish.sh`. Pictures of the
+pages always work in the meantime.
+
+**The app says the records were saved by a newer version.** A device is running an older version
+than the one that last wrote to `car-records`. Close the app and open it again; it fetches the
+update. Nothing was changed by the older version, which is the point of the message. The same
+check makes the reader and the daily check stop rather than write, and their run under **Actions**
+turns red until the newest version is published.
+
+**You move to another time zone.** The daily check works out "today" from the line `CAR_ZONE` in
+`.github/workflows/car-check.yml` in `car-records`. Change it there.
+
+**GitHub stops running the morning check.** GitHub stops a schedule in a repository that has had no
+activity for 60 days. The check saves its own file each morning, which counts, so this should only
+happen after it has been failing for two months. Open `car-records`, **Actions**, **Car check**,
+and press **Enable workflow**.
+
+## What it costs
+
+Nothing, on the free plans as they stand:
+
+- GitHub Pages is free for a public repository.
+- GitHub gives a private repository 2,000 minutes of Actions a month. The daily check uses about
+  one a day, and reading an invoice about one each.
+- The reader uses the AI service's free tier. A few invoices a month is far below its limits. On
+  the free tier the service's terms let it use what is sent to improve its products, which is one
+  reason only the picture you cut is ever sent. Check the current terms if that matters to you.
+
+## Once a year
+
+1. Save a copy of everything and put it with your other backups.
+2. On GitHub, open `car-records`, **Actions**. The newest **Car check** run should be from this
+   morning and green.
+3. Open https://github.com/settings/personal-access-tokens and check the keys are the ones in the
+   table above, each reaching one repository.
+4. In the app, open **Settings**, **To-dos and the email**: it says when the check last ran.
+5. If you have the code on a Mac, run `scripts/publish.sh --check`. It should end with
+   `Tests passed.`
+
+## Stopping
+
+- **The to-dos and the email:** delete `.github/workflows/car-check.yml` from `car-records`, and
+  delete the `Car to-dos` key.
+- **Reading invoices:** delete `.github/workflows/read-invoice.yml` from `car-records`, and delete
+  the reader's key where you made it.
+- **Everything:** save a copy first. Then delete the keys, and delete both repositories from their
+  **Settings** pages on GitHub. A saved copy opens in any text editor, and **Costs** saves the same
+  visits as a spreadsheet file.

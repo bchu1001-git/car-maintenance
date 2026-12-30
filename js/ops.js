@@ -103,6 +103,40 @@ export function saveInPlaceOf(state, input, oldId, now) {
 }
 
 /** Removes a visit and remembers that it was removed, so a later sync does not bring it back. */
+/**
+ * Puts a visit back exactly as it was written, from a saved copy or from the version of it that
+ * lost when two devices changed it. A visit that was removed here comes back. One that is here in
+ * another form is only replaced when `force` says so. A visit put back this way is stamped now, so
+ * that it wins on every device; one that was simply never here keeps its own stamp, so that a
+ * newer version of it somewhere else still wins.
+ */
+export function restoreVisit(state, visit, now, { force = false } = {}) {
+  const here = state.visits.some((v) => v.id === visit.id);
+  if (here && !force) return state;
+  const removed = (state.deleted || []).some((d) => d.kind === 'visit' && d.id === visit.id);
+  const back = here || removed || !visit.updated ? { ...visit, updated: now } : visit;
+  return {
+    ...state,
+    visits: [...state.visits.filter((v) => v.id !== visit.id), back],
+    deleted: (state.deleted || []).filter((d) => !(d.kind === 'visit' && d.id === visit.id)),
+  };
+}
+
+/**
+ * Puts an odometer reading back from a saved copy. A day that already has a reading from the same
+ * source keeps it unless `force` says to replace it. A reading that was removed here cannot come
+ * back under its old id (a removal is for good), so it comes back as a new one.
+ */
+export function restoreReading(state, reading, now, { force = false } = {}) {
+  const from = reading.from || 'app';
+  const all = state.readings || [];
+  const sameDay = all.find((r) => r.date === reading.date && (r.from || 'app') === from);
+  if (sameDay && (!force || sameDay.miles === reading.miles)) return state;
+  const removed = (state.deleted || []).some((d) => d.kind === 'reading' && d.id === reading.id);
+  if (sameDay || removed || all.some((r) => r.id === reading.id)) return addReading(state, { date: reading.date, miles: reading.miles, from }, now);
+  return { ...state, readings: [...all, { id: reading.id, date: reading.date, miles: reading.miles, from, at: reading.at || now }] };
+}
+
 export function removeVisit(state, id, now) {
   if (!state.visits.some((v) => v.id === id)) return state;
   return { ...state, visits: state.visits.filter((v) => v.id !== id), deleted: [...(state.deleted || []), { kind: 'visit', id, at: now }] };

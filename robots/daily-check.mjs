@@ -28,7 +28,7 @@ import { todayIn, mdy } from '../js/dates.js';
 import * as A from '../js/alerts.js';
 import { addCarTasks, readTodoFile, FeedProblem, TODO_FILE } from '../js/todo-feed.js';
 import { RUNS } from '../js/check-setup.js';
-import { save } from './read-invoice.mjs';
+import { save, stopIfNewer } from './read-invoice.mjs';
 
 const n0 = (n) => Math.round(n).toLocaleString('en-US');
 
@@ -36,6 +36,7 @@ const n0 = (n) => Math.round(n).toLocaleString('en-US');
 
 /** The records in `dir`, and the files in it that could not be read. */
 export async function loadRecords(dir) {
+  await stopIfNewer(dir);
   const text = (file) => readFile(path.join(dir, file), 'utf8').catch(() => null);
   const state = emptyState();
   const unreadable = [];
@@ -312,6 +313,9 @@ async function main() {
   const todo = env.TODO_KEY && env.TODO_REPO ? todoClient({ repo: env.TODO_REPO, token: env.TODO_KEY }) : null;
   const log = (line) => console.log(line);
   const what = env.CAR_RUN || RUNS.daily;
+
+  // Records filed by a newer version of the app: do nothing at all, and fail, so that GitHub says so.
+  await stopIfNewer(dir);
 
   if (what === 'reply') {
     if (!String(env.REPLY_TITLE || '').startsWith(A.ODOMETER_TITLE)) { log('Not a reply to the odometer email.'); return; }

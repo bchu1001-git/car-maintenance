@@ -6,6 +6,8 @@ import { today } from '../dates.js';
 import * as store from '../store.js';
 import { createClient, GitHubError } from './github.js';
 import { syncRecords } from './sync.js';
+import { NewerRecords } from './files.js';
+import { restoreVisit } from '../ops.js';
 import { mergeRecords } from './merge.js';
 
 /**
@@ -102,6 +104,10 @@ async function runSync() {
   } catch (err) {
     unsent = true;
     if (store.syncConfig()) set({ state: 'error', failed: true, message: explain(err) });
+    // Records filed by a newer version: this copy of the app is behind, so look for the newer one now.
+    if (err instanceof NewerRecords && navigator.serviceWorker) {
+      navigator.serviceWorker.getRegistration().then((reg) => reg && reg.update()).catch(() => {});
+    }
   }
   running = false;
   if (again) { again = false; return syncNow(); }
@@ -141,6 +147,29 @@ export const checkReady = () => !!store.syncBase().checker;
  * failing }. Null when it has not run yet, or when its file could not be read.
  */
 export const checkNotes = () => (store.syncBase().alerts || {}).data || null;
+
+/**
+ * The versions of a visit that lost when two devices changed it before either synced, as of the
+ * last sync: [{ path, id, lost, current }]. `current` is the visit as it is in the log now, or null
+ * when it is no longer there. One the owner has already chosen about is left out.
+ */
+export function clashesNow() {
+  const chosen = new Set(store.asked().filter((a) => a.what === 'settled').map((a) => a.id));
+  const visits = new Map(((store.get() || {}).visits || []).map((v) => [v.id, v]));
+  return Object.entries(store.syncBase().clashes || {})
+    .filter(([path]) => !chosen.has(path))
+    .map(([path, c]) => ({ path, id: c.visit.id, lost: c.visit, current: visits.get(c.visit.id) || null }))
+    .sort((a, b) => (a.path < b.path ? -1 : 1));
+}
+
+/** The owner has chosen. With `use`, the version that was set aside takes the place of the one in the log. */
+export async function settleClash(path, { use = false } = {}) {
+  const c = (store.syncBase().clashes || {})[path];
+  if (!c) return;
+  if (use) await store.apply((s) => restoreVisit(s, c.visit, new Date().toISOString(), { force: true }));
+  await store.ask(path, 'settled');
+  syncNow();
+}
 
 function schedulePoll() {
   clearTimeout(pollTimer);

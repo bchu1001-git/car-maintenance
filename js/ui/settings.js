@@ -10,6 +10,7 @@ import { confirmSheet } from './sheets.js';
 import { syncPanel } from './sync.js';
 import { syncConfig } from '../store.js';
 import { BUILD } from '../version.js';
+import { copyText } from '../copy.js';
 
 export function settings(ctx) {
   const { state, today } = ctx;
@@ -70,8 +71,9 @@ export function settings(ctx) {
         ? 'Your records are kept on this device and in your private repository on GitHub. A saved copy holds the records only, never the key.'
         : 'Everything is kept in this browser on this device. Nothing is sent anywhere.'),
       h('div', { class: 'actions' },
-        h('button', { class: 'btn', type: 'button', onclick: () => { saveFile(`car-records-${today}.json`, JSON.stringify(ctx.all, null, 2), 'application/json'); ctx.toast('Saved a copy.'); } }, 'Save a copy of everything'),
+        h('button', { class: 'btn', type: 'button', onclick: () => { saveFile(`car-records-${today}.json`, copyText(ctx.all, ctx.now()), 'application/json'); ctx.toast('Saved a copy.'); } }, 'Save a copy of everything'),
         ctx.local && !syncConfig() ? h('button', { class: 'btn danger', type: 'button', onclick: startOver }, 'Start over from the files on this Mac') : null)),
+    h('a', { class: 'more', href: '#/copy' }, 'Load a saved copy', icon('next')),
 
     h('p', { class: 'foot' }, `Version ${BUILD}`));
 }

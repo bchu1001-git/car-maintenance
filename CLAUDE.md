@@ -29,6 +29,11 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   as if it were that morning, `/nokey` and `/key` take ToDo's key away and give it back,
   `/reply?issue=1&text=45100` plays a reply to the odometer email, and `curl
   http://localhost:5180/local/check` shows the to-dos and the issues. Nothing leaves this computer.
+- Try the layout safeguard: `curl -X POST 'http://localhost:5180/local/layout?n=2'` makes the pretend
+  repository say its records are in layout 2, which this version refuses to touch; the same address
+  without `?n=2` takes that away again.
+- Try two versions of a visit: connect two pretend devices (`127.0.0.1` and `[::1]`), change the same
+  visit on both while one of them cannot reach `/fake-github`, then let it sync.
 - Try the real reader on pictures that are already cut: `GEMINI_API_KEY=... node
   robots/read-invoice.mjs --try page1.jpg page2.jpg` prints the reading and the visit it makes. This
   sends the pictures to Google. The owner is told each time it is done.
@@ -52,6 +57,8 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   and the pages the owner is sent to. Pure. `js/pages.js`: a chosen file into page pictures, and a
   page into its cut picture (device code: it draws on a canvas; `keptParts` and `anyCut` in it are
   pure and tested).
+- `js/copy.js`: a saved copy of the records: its text, reading one back, what loading it would
+  change, and loading it. Pure.
 - `js/alerts.js`: what the daily check writes and when: the to-dos that are owed, their wording, the
   check's own file (`alerts.json`), the odometer email and reading a reply to it. Pure.
   `js/todo-feed.js`: adding to-dos to the ToDo app's shared file (`state.json`). Pure.
@@ -77,11 +84,14 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   `invoice.js` holds everything for reading an invoice: the two ways to add a visit, choose, cut,
   look over, send, the kept pictures, checking a reading, and the reader's setup steps.
   `alerts.js` is the screen "To-dos and the email": the check's setup steps and what it last did.
-- `docs/setup.md`: putting the app online, click by click.
+  `copy.js` is "Load a saved copy". `versions.js` is "Two versions of a visit", and the line on
+  Home that leads to it.
+- `docs/setup.md`: putting the app online, click by click. `docs/upkeep.md`: looking after it
+  afterwards (the keys, another Mac, a new phone, what to do when something outside changes).
 
 ## Rules to keep
 
-- `model.js`, `costs.js`, `ops.js`, `items.js`, `dates.js`, `alerts.js`, `todo-feed.js`,
+- `model.js`, `costs.js`, `ops.js`, `items.js`, `dates.js`, `copy.js`, `alerts.js`, `todo-feed.js`,
   `check-setup.js` and everything in `js/sync/` except `auto.js`
   must not touch the page, the clock or the device. The tests and the robots that come later use them
   as they are.
@@ -100,6 +110,28 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   never replaces one that does: only what was typed there is taken (`mergeCar` in `merge.js`). Every change that can travel carries `updated`, and every removal leaves a line in `deleted`.
 - The records in GitHub are four kinds of file: `car.json`, `visits/<id>.json`, `readings.json`,
   `deleted.json`. Change how one is written and every device re-sends it, so keep `files.js` stable.
+- The way the records are filed has a number, `LAYOUT` in `files.js` (1 today). A repository says
+  which it is in with `layout.json` (`{ "layout": n }`); no such file means 1, and nothing writes
+  one yet. `checkLayout` refuses any number this code does not know, and it runs before anything
+  else is read or written: in `syncRecords`, and in both robots through `stopIfNewer`. A newer
+  layout is the one thing the daily check fails for, on purpose: it must not write, and a red run
+  is how the owner hears. To change the layout later, publish first a version that can read the new
+  one, wait until every device runs it (the Version line in Settings), and only then publish the
+  version that writes the new layout and its number.
+- Two devices changing one visit before either syncs: the newer `updated` wins and the other is
+  written to `clashes/<id>-<stamp>.json` by the device that lost. Every device learns of those
+  files through sync (`base.clashes`) and shows them on "Two versions of a visit". The owner's
+  choice is an ask, `{ id: <the file's path>, what: 'settled' }`, and the next sync removes that one
+  file. `clashIdOf` in `files.js` is the only thing that says what such a file is; nothing else in
+  the repository can be removed this way, whatever the ask's id says.
+- Loading a saved copy never removes anything. What is missing comes back; what differs is only
+  replaced when the owner chooses "Go back to the copy". A visit that was removed here comes back
+  stamped now, so that it wins over its own removal on every device; one that was simply never here
+  keeps its stamp, so a newer version elsewhere still wins (`restoreVisit` in `ops.js`). A reading
+  that was removed cannot return under its old id, because a reading's removal is for good in
+  `merge.js`; it returns under a new one (`restoreReading`). A copy never holds the device key, a
+  picture, or a reading nobody has checked. It carries `app: 'Car'` and `copy: 1`; a higher number
+  is refused, and a copy saved before copies had a number is still read.
 - An invoice uses one id all the way: the request `inbox/<id>.json` with its cut pictures
   `inbox/<id>/<n>.jpg` (sent in one commit), then the visit `visits/<id>.json` and its kept pictures
   `pictures/<id>/<n>.jpg`. The request file doubles as the record of a failure (`error`, `tries`).
@@ -180,7 +212,10 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
 
 ## Not built yet
 
-Loading a saved copy back in, and a screen for looking at `clashes/`.
+Everything in the first plan is built. Asked for next: fuel and miles per gallon (fill-ups as a new
+kind of record, added beside the others). Talked about and left for later: warranties, tread depth,
+a second person, a second car (the records hold one car; a second would get its own repository or
+its own folder beside today's files, decided when there is one).
 
 ## Known limits
 
@@ -203,13 +238,19 @@ Loading a saved copy back in, and a screen for looking at `clashes/`.
   and says so. A reading is only as good as the picture: every one must be checked before it is kept.
 - Once a device is connected, the private repository is the truth and `../records/` on the Mac is an
   old snapshot. "Start over from the files on this Mac" only shows on a local copy that is not connected.
-- Two devices changing the same visit before either syncs: the newer change wins and the other is
-  kept in `clashes/` in the repository, but the app has no screen for looking at those yet.
+- Loading a saved copy, the two-versions screen and the layout safeguard were tested against the
+  pretend GitHub and in Chromium only. Saving a file from the Home Screen app on an iPhone, and
+  choosing one there, have not been tried.
+- A saved copy holds the records, not the kept pictures of invoices. A visit brought back from a
+  copy after it was removed comes back without its pictures, which were removed with it.
+- The two-versions screen shows the date, mileage, shop, jobs and total of each version and says in
+  words what differs. It does not show the two line by line.
 - The lead time for an alert (500 miles or 30 days) is the same for every item and is not editable.
 - The daily check, the odometer email and reading a reply were tested against the pretend GitHub and
-  a made-up ToDo file, and the feed against ToDo's own merge code. They have not run on real GitHub
-  until the owner sets them up: the schedule, the key for ToDo's repository, the email itself, a
-  reply sent by email, and removing the reply afterwards are all unproven there.
+  a made-up ToDo file, and the feed against ToDo's own merge code. The owner then ran the three
+  trial runs for real (2026-12-30): a test to-do, a test email, and the daily check, started by
+  hand. Not yet seen for real: a run started by the morning schedule, the monthly email sent by
+  itself, and a reply to it saved as a reading.
 - A Car to-do's date is the one worked out on the day it was written. It is not moved afterwards,
   even when a new odometer reading moves the date in the app.
 - A to-do that is completed in ToDo and then drops out of ToDo's archive (ToDo keeps 400) is known

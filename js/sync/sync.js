@@ -7,6 +7,7 @@ import {
   serializeVisit, serializeCar, serializeReadings, serializeDeleted,
   readVisit, readCar, readReadings, readDeleted,
   requestPath, requestIdOf, sentPicture, pictureOwner, serializeRequest, readRequest,
+  LAYOUT_FILE, checkLayout, clashPath, clashIdOf,
 } from './files.js';
 import { mergeRecords, isBlankCar } from './merge.js';
 import { LEDGER, readLedger } from '../alerts.js';
@@ -39,7 +40,7 @@ function describe(device, changed, removed, other) {
  *   state         the merged records
  *   changed       whether they differ from what this device had
  *   base          what to remember for next time: { head, files, inbox, pictures, reader, checker,
- *                 alerts }, where inbox is { path: { sha, request } } for the requests waiting on
+ *                 alerts, clashes }, where inbox is { path: { sha, request } } for the requests waiting on
  *                 GitHub, pictures is { path: hash } for the pictures kept with visits, reader and
  *                 checker say whether each robot's file is in the repository, and alerts is
  *                 { sha, data } for the daily check's own file (data is null when it cannot be
@@ -61,6 +62,8 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
       if (!head) throw new Error('The records could not be started.');
     }
     const theirFiles = await client.tree(head.tree);
+    // Records filed in a way this version does not know are left completely alone.
+    if (theirFiles.has(LAYOUT_FILE)) checkLayout(await client.blob(theirFiles.get(LAYOUT_FILE)));
 
     // This device's records, with the hash each file would have.
     const myFiles = new Map();
@@ -151,10 +154,13 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
       if (theirFiles.get(path) !== sha) { put(path, content); if (say) other.push(say); }
       if (myFiles.get(path) !== sha) received += 1;
     }
-    // A version of ours that lost to a newer one from another device is kept, out of the way.
+    // A version of ours that lost to a newer one from another device is kept, out of the way, for
+    // the owner to look at.
+    const clashes = {};
     for (const lost of merged.clashes) {
-      const stamp = String(lost.updated).replace(/[^0-9]/g, '').slice(0, 14);
-      put('clashes/' + lost.id + '-' + stamp + '.json', serializeVisit(lost));
+      const content = serializeVisit(lost);
+      put(clashPath(lost), content);
+      clashes[clashPath(lost)] = { sha: await gitBlobSha(content), visit: lost };
     }
 
     // ---- invoices on their way to the reader, and the pictures kept with visits ----
@@ -166,7 +172,20 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
     const sentRequests = [];
     const doneAsks = [];
 
+    const settled = new Set();
     for (const ask of asks) {
+      if (ask.what === 'settled') {
+        // The owner has chosen between two versions of a visit: the one set aside can go. Its id
+        // is the file's own path, and nothing but such a file is ever removed this way.
+        doneAsks.push(ask.id);
+        if (clashIdOf(ask.id) && theirFiles.has(ask.id)) {
+          del(ask.id);
+          settled.add(ask.id);
+          delete clashes[ask.id];
+          if (!other.includes('two versions of a visit settled')) other.push('two versions of a visit settled');
+        }
+        continue;
+      }
       const path = requestPath(ask.id);
       doneAsks.push(ask.id);
       if (!theirFiles.has(path)) continue;                       // read, or gone, in the meantime
@@ -219,6 +238,15 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
       if (gone.has(owner)) del(path); else pictures[path] = sha;
     }
 
+    // The versions set aside earlier, by this device or another. Fetched again only when new.
+    for (const [path, sha] of theirFiles) {
+      const id = clashIdOf(path);
+      if (!id || settled.has(path) || clashes[path]) continue;
+      const known = (base.clashes || {})[path];
+      const visit = known && known.sha === sha ? known.visit : readVisit(await client.blob(sha), id);
+      if (visit) clashes[path] = { sha, visit };
+    }
+
     // How the daily check is going, from its own file. Fetched again only when it has changed.
     let alerts = null;
     if (theirFiles.has(LEDGER)) {
@@ -239,7 +267,7 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
 
     return {
       state, changed: received > 0, sent: entries.length, received, unreadable, sentRequests, doneAsks,
-      base: { head: commit, files, inbox, pictures, reader: theirFiles.has(READER_FILE), checker: theirFiles.has(CHECK_FILE), alerts },
+      base: { head: commit, files, inbox, pictures, reader: theirFiles.has(READER_FILE), checker: theirFiles.has(CHECK_FILE), alerts, clashes },
     };
   }
   throw new Error('The records kept changing while syncing. Try again in a moment.');

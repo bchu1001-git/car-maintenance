@@ -15,7 +15,9 @@ import { odometerSheet, doneSheet, anyOpen } from './ui/sheets.js';
 import { ruleSheet } from './ui/rule.js';
 import { add, invoice, check, readerSetup } from './ui/invoice.js';
 import { checkSetup } from './ui/alerts.js';
-import { startAutoSync, onStatus, status, settled, invoicesNow, readerReady, checkReady, checkNotes } from './sync/auto.js';
+import { loadACopy } from './ui/copy.js';
+import { versions } from './ui/versions.js';
+import { startAutoSync, onStatus, status, settled, invoicesNow, readerReady, checkReady, checkNotes, clashesNow } from './sync/auto.js';
 
 // On this Mac the app is served by scripts/dev-server.mjs, which can hand it the records kept in a folder.
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -39,6 +41,8 @@ const ROUTES = [
   [/^\/edit\/([a-z0-9]+)$/, edit, 'log', true],
   [/^\/settings$/, settings, 'home'],
   [/^\/readings$/, readings, 'home'],
+  [/^\/copy$/, loadACopy, 'home', true],
+  [/^\/versions$/, versions, 'home'],
 ];
 
 function route() {
@@ -186,7 +190,7 @@ async function start() {
 
   // Home says so when a sync has failed, and stops saying so when one works. The screens that show
   // invoices on their way are redrawn when one of them moves on.
-  const invoices = () => JSON.stringify([invoicesNow().map((i) => [i.id, i.state]), readerReady()]);
+  const invoices = () => JSON.stringify([invoicesNow().map((i) => [i.id, i.state]), readerReady(), clashesNow().map((c) => c.path)]);
   // The screen about the daily check is redrawn when a sync learns something new about it, unless
   // something is being typed there.
   const check = () => JSON.stringify([checkReady(), checkNotes()]);

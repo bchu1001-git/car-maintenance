@@ -21,7 +21,7 @@ import { Problem } from '../js/ops.js';
 import { isDate, today } from '../js/dates.js';
 import {
   requestIdOf, requestPath, sentPicture, keptPicture, visitPath, readRequest, serializeRequest,
-  serializeVisit, readDeleted, DELETED,
+  serializeVisit, readDeleted, DELETED, LAYOUT_FILE, checkLayout,
 } from '../js/sync/files.js';
 import { read as readWithGemini, ReadError } from './reader.mjs';
 
@@ -62,11 +62,26 @@ async function discard(dir, request) {
 }
 
 /**
+ * Stops (by throwing NewerRecords) when the records in `dir` are filed in a way this version does
+ * not know. Every robot calls this before it reads or writes anything there.
+ */
+export async function stopIfNewer(dir) {
+  try {
+    checkLayout(await readFile(path.join(dir, LAYOUT_FILE), 'utf8').catch(() => null));
+  } catch (err) {
+    // The same refusal as the app's, worded for whoever reads the run's log.
+    err.message = 'The records are filed in a newer way than this code understands, so nothing was changed. Publish the newest version of the app, then run this again.';
+    throw err;
+  }
+}
+
+/**
  * Works through every request waiting in `dir`. `read` is given { pictures } and returns the
  * reader's answer. Returns { read: [ids], failed: [{ id, reason }], cleared: [ids] }.
  */
 export async function processRequests(dir, { read, now = () => new Date().toISOString() }) {
   const out = { read: [], failed: [], cleared: [] };
+  await stopIfNewer(dir);
   let names = [];
   try { names = (await readdir(path.join(dir, 'inbox'))).sort(); } catch { return out; }
   let removed = new Set();

@@ -30,12 +30,17 @@
 //   curl -X POST http://localhost:5180/local/check/key            they have one again
 //   curl -X POST 'http://localhost:5180/local/check/reply?issue=2&text=44700'   answer the odometer email
 //   curl http://localhost:5180/local/check                        the made-up ToDo's tasks, and the issues
+//
+// And it can pretend the records were saved by a later version of the app, to try the safeguard:
+//   curl -X POST 'http://localhost:5180/local/layout?n=2'         the pretend repository says layout 2
+//   curl -X POST 'http://localhost:5180/local/layout'             it says nothing again (layout 1)
 
 import { createServer } from 'node:http';
 import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { fakeGitHub } from '../tests/fake-github.js';
+import { LAYOUT_FILE } from '../js/sync/files.js';
 import { robotRuns } from '../tests/robot-run.js';
 import { reading } from '../tests/reading.js';
 import { READER_FILE, workflowText } from '../js/reader-setup.js';
@@ -154,6 +159,11 @@ const server = createServer(async (req, res) => {
         }))));
       }
       else return send(404, 'text/plain', 'Not found');
+      return send(200, 'text/plain', 'ok');
+    }
+    if (req.method === 'POST' && url.pathname === '/local/layout') {
+      const n = url.searchParams.get('n');
+      hub.write(LAYOUT_FILE, n ? JSON.stringify({ layout: Number(n) }) + '\n' : null, 'Set the layout');
       return send(200, 'text/plain', 'ok');
     }
     if (req.method === 'GET' && url.pathname === '/local/check') return send(200, 'application/json', JSON.stringify(checkState(), null, 1));

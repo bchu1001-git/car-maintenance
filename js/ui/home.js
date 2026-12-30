@@ -4,10 +4,11 @@ import { h, icon } from './h.js';
 import * as M from '../model.js';
 import * as D from '../dates.js';
 import { ITEMS } from '../items.js';
-import { pref, setPref } from '../store.js';
+import { pref, setPref, syncConfig } from '../store.js';
 import { itemRow, n0, back } from './parts.js';
 import { syncNote } from './sync.js';
 import { invoiceNote } from './invoice.js';
+import { versionsNote } from './versions.js';
 
 export function home(ctx) {
   const { state, today } = ctx;
@@ -26,11 +27,15 @@ export function home(ctx) {
     h('button', { type: 'button', 'aria-pressed': String(view === 'next'), onclick: pick('next') }, 'Next visits'),
     h('button', { type: 'button', 'aria-pressed': String(view === 'all'), onclick: pick('all') }, 'Everything'));
 
-  const body = !state.visits.length
-    ? h('div', { class: 'empty' }, h('b', null, 'Nothing logged yet'), 'Add your first visit with the + button, and the app will start counting from it.')
-    : view === 'next' ? nextVisits(ctx, odo) : everything(ctx);
+  // A device with nothing on it: say how to start, and how to get records that exist already.
+  if (!state.visits.length) {
+    return h('div', null, header, syncNote(), invoiceNote(ctx), versionsNote(),
+      h('div', { class: 'empty' }, h('b', null, 'Nothing logged yet'), 'Add your first visit with the + button, and the app will start counting from it.'),
+      syncConfig() ? null : h('a', { class: 'more', href: '#/settings' }, 'Get records you already have', icon('next')));
+  }
+  const body = view === 'next' ? nextVisits(ctx, odo) : everything(ctx);
 
-  return h('div', null, header, syncNote(), invoiceNote(ctx), seg, body);
+  return h('div', null, header, syncNote(), invoiceNote(ctx), versionsNote(), seg, body);
 }
 
 function nextVisits(ctx, odo) {

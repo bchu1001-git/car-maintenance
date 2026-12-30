@@ -16,6 +16,13 @@
 // app reads it to show how the check is going (js/alerts.js knows its shape):
 //   alerts.json         { v, checked, todos, asked, failing }
 //
+// And the version of a visit that lost when two devices changed it before either synced. The app
+// writes it, shows it, and removes it once the owner has chosen between the two:
+//   clashes/<id>-<stamp>.json   that version of visit <id>; the stamp is when it was last saved
+//
+// And one file that does not exist yet:
+//   layout.json         { layout }                   how the records are filed, when it is not 1
+//
 // Anything else in the repository belongs to something else and is never touched.
 
 import { itemById } from '../items.js';
@@ -61,6 +68,13 @@ function ordered(obj, order, inner = {}) {
 const text = (value) => JSON.stringify(value, null, 2) + '\n';
 const list = (items, one) => (Array.isArray(items) ? items.map(one) : items);
 
+/** Where the version of a visit that lost a clash is kept. */
+export const clashPath = (visit) => 'clashes/' + visit.id + '-' + String(visit.updated || '').replace(/[^0-9]/g, '').slice(0, 14) + '.json';
+/** The id of the visit a file under clashes/ is a version of, or null when the path is not one. */
+export const clashIdOf = (path) => {
+  const m = /^clashes\/([a-z0-9]+)-\d{0,14}\.json$/.exec(path);
+  return m ? m[1] : null;
+};
 export const requestPath = (id) => 'inbox/' + id + '.json';
 export const requestIdOf = (path) => {
   const m = /^inbox\/(v[a-z0-9]{6,24})\.json$/.exec(path);
@@ -114,6 +128,37 @@ function json(source) {
   try { return JSON.parse(source); } catch { return undefined; }
 }
 const whole = (n) => Number.isInteger(n);
+
+// ---------- how the records are filed ----------
+//
+// Everything above is layout 1, and a repository with no layout file is in layout 1. A later version
+// that files the records differently (a folder for each car, say) writes layout.json in the same
+// change as the move. Every copy of the app and of the robots from this one on looks for that file
+// before it reads or writes anything, and stands down when the number is higher than it knows:
+// an old copy must never treat moved files as removed, or put them back where they were.
+
+export const LAYOUT = 1;
+export const LAYOUT_FILE = 'layout.json';
+
+/** The records are filed in a way this version does not know. Nothing was read and nothing was written. */
+export class NewerRecords extends Error {
+  constructor() {
+    super('These records were saved by a newer version of the app. Nothing was changed. Close the app and open it again to update it.');
+    this.name = 'NewerRecords';
+  }
+}
+
+/**
+ * Give it the text of layout.json, or nothing when the repository has no such file. Throws
+ * NewerRecords when the records are in a later layout, or when the file cannot be read, since
+ * then nobody can tell.
+ */
+export function checkLayout(source) {
+  if (source == null) return;
+  const data = json(source);
+  const n = isObject(data) ? data.layout : null;
+  if (!(Number.isInteger(n) && n >= 1 && n <= LAYOUT)) throw new NewerRecords();
+}
 
 /**
  * Each reader returns the record, or null when the file is not one this version of the app
