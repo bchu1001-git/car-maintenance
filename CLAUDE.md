@@ -23,6 +23,12 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   http://localhost:5180/local/reader/fail` makes the next reading fail; `/off` and `/on` remove and
   restore the reader's file; `/run` runs the robot now. Use a made-up invoice, never a real one, for
   anything that is screenshotted or kept.
+- Try the daily check without GitHub: the dev server plays that too, with a made-up ToDo file and
+  made-up issues. `curl -X POST http://localhost:5180/local/check/on` puts the check's file in the
+  pretend repository, `/local/check/run?day=YYYY-MM-DD` runs the real robot (`robots/daily-check.mjs`)
+  as if it were that morning, `/nokey` and `/key` take ToDo's key away and give it back,
+  `/reply?issue=1&text=45100` plays a reply to the odometer email, and `curl
+  http://localhost:5180/local/check` shows the to-dos and the issues. Nothing leaves this computer.
 - Try the real reader on pictures that are already cut: `GEMINI_API_KEY=... node
   robots/read-invoice.mjs --try page1.jpg page2.jpg` prints the reading and the visit it makes. This
   sends the pictures to Google. The owner is told each time it is done.
@@ -46,8 +52,14 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   and the pages the owner is sent to. Pure. `js/pages.js`: a chosen file into page pictures, and a
   page into its cut picture (device code: it draws on a canvas; `keptParts` and `anyCut` in it are
   pure and tested).
+- `js/alerts.js`: what the daily check writes and when: the to-dos that are owed, their wording, the
+  check's own file (`alerts.json`), the odometer email and reading a reply to it. Pure.
+  `js/todo-feed.js`: adding to-dos to the ToDo app's shared file (`state.json`). Pure.
+  `js/check-setup.js`: the text of the file that starts the check, and the pages the owner is sent
+  to. Pure.
 - `robots/`: what GitHub runs inside the private repository. `reader.mjs` asks the AI service;
-  `read-invoice.mjs` works through `inbox/`. They import the rules from `js/` as they are.
+  `read-invoice.mjs` works through `inbox/`. `daily-check.mjs` writes the Car to-dos, opens the
+  odometer email and reads a reply. They import the rules from `js/` as they are.
 - `vendor/pdfjs/`: Mozilla's pdf.js 6.5.438 (the legacy build, two files and its license), which opens
   PDFs. It is fetched only when a PDF is first chosen and is not kept for offline use.
 - `js/sync/`: syncing with a private GitHub repository. `files.js` (one record, one file, always
@@ -64,11 +76,13 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   when an item is due), `sync.js` (the Sync panel in Settings) and `parts.js` (shared pieces).
   `invoice.js` holds everything for reading an invoice: the two ways to add a visit, choose, cut,
   look over, send, the kept pictures, checking a reading, and the reader's setup steps.
+  `alerts.js` is the screen "To-dos and the email": the check's setup steps and what it last did.
 - `docs/setup.md`: putting the app online, click by click.
 
 ## Rules to keep
 
-- `model.js`, `costs.js`, `ops.js`, `items.js`, `dates.js` and everything in `js/sync/` except `auto.js`
+- `model.js`, `costs.js`, `ops.js`, `items.js`, `dates.js`, `alerts.js`, `todo-feed.js`,
+  `check-setup.js` and everything in `js/sync/` except `auto.js`
   must not touch the page, the clock or the device. The tests and the robots that come later use them
   as they are.
 - Screens are built with `h()` from `js/ui/h.js`. Never put outside text into `innerHTML`.
@@ -119,8 +133,33 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   screens are only handed kept visits (`ctx.state.visits`), with the rest as `ctx.state.toCheck`. Any
   robot written later must skip `review` visits too. Saving through `cleanVisit` is what removes the mark.
 - The reader's key is a secret in the private repository. The app never sees it, asks for it or stores it.
+  The same goes for the key to ToDo's repository (the secret `TODO_KEY`), which only the daily check uses.
 - The reader's start-up file is written in `js/reader-setup.js` and repeated in `docs/setup.md`; a
-  test keeps the two the same. It names no account.
+  test keeps the two the same. It names no account. The daily check's file is written in
+  `js/check-setup.js` and kept the same way. A value in either file that holds a colon and a space,
+  or a space and a hash, must be in quotes, or GitHub refuses the whole file; a test looks for that.
+- The daily check only ever adds to ToDo's file. It never changes or removes a to-do, never makes a
+  project or a section, and never adds an id that is anywhere in the file already (open, completed,
+  archived or deleted). A Car to-do's id is `car-<item>-<cycle>-<soon|due>`, where the cycle is the
+  day the item was last done (or the date a yearly rule falls on, or the day of the visit that made
+  it due). That makes at most two to-dos for one count of an item: one when it comes within the
+  lead time, and one when it is due if the first is no longer open in ToDo. `owed` in
+  `js/alerts.js` decides, from two guards: the check's own file and what is in ToDo's file.
+- `alerts.json` in the private repository belongs to the daily check. The app reads it through sync
+  to show what the check did, and never writes it. It holds titles of to-dos and dates, nothing else.
+- The odometer email is an issue in the private repository, opened once a month at most, when the
+  month before and this month so far have no mileage typed in the app (a reading, or a visit with
+  its mileage). A reply is read only when the repository's owner wrote it and the issue's title
+  starts `Car: odometer`. The first line must be one number; it goes through `checkReading` and is
+  refused if that would have asked a question, because nobody is there to answer. It is saved as a
+  reading with `from: 'email'`, which does not count as typed in the app. The reply itself is
+  deleted from the repository once read, so that a signature or quoted text is not kept.
+- The daily check must not fail for trouble it knows about (a missing key, no Home project, a file
+  it cannot read): GitHub emails the owner about every failed run. It says so once, in the issue
+  `Car: to-dos are not getting through`, and closes that when to-dos are written again.
+- Never open the owner's own ToDo file, here or in a test. `tests/fake-todo.js` makes one up. The
+  check that runs the feed against ToDo's own merge code lives outside this folder
+  (`../design/history/check-todo.mjs`), because it names a path on this Mac.
 - `vendor/pdfjs/` is someone else's code. The publish script holds its two files to their exact
   contents (a checksum each). To update it, download the new version on purpose, read what changed,
   and change both checksums.
@@ -141,7 +180,7 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
 
 ## Not built yet
 
-To-dos in the ToDo app, the monthly email, and loading a saved copy back in.
+Loading a saved copy back in, and a screen for looking at `clashes/`.
 
 ## Known limits
 
@@ -167,5 +206,17 @@ To-dos in the ToDo app, the monthly email, and loading a saved copy back in.
 - Two devices changing the same visit before either syncs: the newer change wins and the other is
   kept in `clashes/` in the repository, but the app has no screen for looking at those yet.
 - The lead time for an alert (500 miles or 30 days) is the same for every item and is not editable.
+- The daily check, the odometer email and reading a reply were tested against the pretend GitHub and
+  a made-up ToDo file, and the feed against ToDo's own merge code. They have not run on real GitHub
+  until the owner sets them up: the schedule, the key for ToDo's repository, the email itself, a
+  reply sent by email, and removing the reply afterwards are all unproven there.
+- A Car to-do's date is the one worked out on the day it was written. It is not moved afterwards,
+  even when a new odometer reading moves the date in the app.
+- A to-do that is completed in ToDo and then drops out of ToDo's archive (ToDo keeps 400) is known
+  only from the check's own file. If that file were deleted as well, the to-do would be written again.
+- The check works out "today" from the time zone written in its file. Moving to another time zone
+  means changing that line by hand.
+- GitHub runs a scheduled check late when it is busy, and stops running a schedule in a repository
+  nobody has touched for 60 days. The check itself commits `alerts.json` each morning, which counts.
 - The app asks for the odometer when it opens, and again when it comes back after 30 minutes out of
   sight, unless there is already a reading for today.

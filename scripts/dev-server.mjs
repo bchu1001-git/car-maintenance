@@ -20,6 +20,16 @@
 // Started with CAR_READER=real and GEMINI_API_KEY set, the robot asks the real AI service instead,
 // and only when told to with /local/reader/run. CAR_DUMP=folder writes every picture that arrives
 // into that folder, so it can be looked at before anything is sent on.
+//
+// And it plays the daily check (robots/daily-check.mjs), with a made-up ToDo file and made-up issues
+// held in memory in place of GitHub's:
+//   curl -X POST http://localhost:5180/local/check/on             the repository has the check's file
+//   curl -X POST http://localhost:5180/local/check/off            it has not
+//   curl -X POST 'http://localhost:5180/local/check/run?day=2027-01-12'   run it as if on that day
+//   curl -X POST http://localhost:5180/local/check/nokey          the next runs have no key for ToDo
+//   curl -X POST http://localhost:5180/local/check/key            they have one again
+//   curl -X POST 'http://localhost:5180/local/check/reply?issue=2&text=44700'   answer the odometer email
+//   curl http://localhost:5180/local/check                        the made-up ToDo's tasks, and the issues
 
 import { createServer } from 'node:http';
 import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
@@ -30,6 +40,11 @@ import { robotRuns } from '../tests/robot-run.js';
 import { reading } from '../tests/reading.js';
 import { READER_FILE, workflowText } from '../js/reader-setup.js';
 import { read as readWithAI, ReadError } from '../robots/reader.mjs';
+import { inFolder } from '../tests/robot-run.js';
+import { fakeTodo, fakeIssues } from '../tests/fake-todo.js';
+import { dailyCheck, readReply } from '../robots/daily-check.mjs';
+import { CHECK_FILE, checkWorkflowText } from '../js/check-setup.js';
+import { today as todayHere } from '../js/dates.js';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RECORDS = path.resolve(APP, '..', 'records');
@@ -74,6 +89,15 @@ async function afterAChange() {
   robotTimer = setTimeout(() => runRobot().catch((err) => console.log('The pretend reader stopped:', err.message)), 3000);
 }
 
+// ---------- the pretend daily check ----------
+const todo = fakeTodo();
+const issues = fakeIssues();
+let hasKey = true;
+const runCheck = (day) => inFolder(hub, 'Car check', (dir) => dailyCheck({
+  dir, today: day, now: new Date().toISOString(), todo: hasKey ? todo : null, issues, owner: 'someone', site: 'http://localhost:' + PORT + '/',
+}));
+const checkState = () => ({ tasks: todo.tasks().map((t) => ({ id: t.id, title: t.title, date: t.date, reminder: t.reminder, description: t.description })), issues: issues.list });
+
 function body(req) {
   return new Promise((resolve, reject) => {
     let text = '';
@@ -115,6 +139,24 @@ const server = createServer(async (req, res) => {
       else return send(404, 'text/plain', 'Not found');
       return send(200, 'text/plain', 'ok');
     }
+    if (req.method === 'POST' && url.pathname.startsWith('/local/check/')) {
+      const what = url.pathname.slice('/local/check/'.length);
+      if (what === 'on') hub.write(CHECK_FILE, checkWorkflowText(), 'Add the check');
+      else if (what === 'off') hub.write(CHECK_FILE, null, 'Remove the check');
+      else if (what === 'nokey') hasKey = false;
+      else if (what === 'key') hasKey = true;
+      else if (what === 'run') return send(200, 'application/json', JSON.stringify(await runCheck(url.searchParams.get('day') || todayHere())));
+      else if (what === 'reply') {
+        const issue = Number(url.searchParams.get('issue') || 1);
+        return send(200, 'application/json', JSON.stringify(await inFolder(hub, 'Car check', (dir) => readReply({
+          dir, text: url.searchParams.get('text') || '', commentId: '1', issue, title: (issues.list[issue - 1] || {}).title || '', today: url.searchParams.get('day') || todayHere(),
+          now: new Date().toISOString(), issues, commit: async () => {},
+        }))));
+      }
+      else return send(404, 'text/plain', 'Not found');
+      return send(200, 'text/plain', 'ok');
+    }
+    if (req.method === 'GET' && url.pathname === '/local/check') return send(200, 'application/json', JSON.stringify(checkState(), null, 1));
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, 'text/plain', 'Not allowed');
     if (url.pathname === '/local/records') {
       try { return send(200, 'application/json', JSON.stringify(await records())); } catch { return send(404, 'text/plain', 'No records folder'); }

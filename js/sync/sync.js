@@ -9,11 +9,14 @@ import {
   requestPath, requestIdOf, sentPicture, pictureOwner, serializeRequest, readRequest,
 } from './files.js';
 import { mergeRecords, isBlankCar } from './merge.js';
+import { LEDGER, readLedger } from '../alerts.js';
 
 const README = '# Car records\n\nThis repository holds the records for the Car app. The app reads and writes the files here;\nthere is no need to edit them by hand.\n';
 
 /** The file that starts the reader robot in the private repository. The owner adds it once. */
 export const READER_FILE = '.github/workflows/read-invoice.yml';
+/** The file that starts the daily check (Car to-dos and the odometer email). The owner adds it once. */
+export const CHECK_FILE = '.github/workflows/car-check.yml';
 
 const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 
@@ -35,10 +38,12 @@ function describe(device, changed, removed, other) {
  * Returns { state, changed, base, sent, received, unreadable, sentRequests, doneAsks }:
  *   state         the merged records
  *   changed       whether they differ from what this device had
- *   base          what to remember for next time: { head, files, inbox, pictures, reader }, where
- *                 inbox is { path: { sha, request } } for the requests waiting on GitHub, pictures is
- *                 { path: hash } for the pictures kept with visits, and reader says whether the
- *                 reader robot's file is in the repository
+ *   base          what to remember for next time: { head, files, inbox, pictures, reader, checker,
+ *                 alerts }, where inbox is { path: { sha, request } } for the requests waiting on
+ *                 GitHub, pictures is { path: hash } for the pictures kept with visits, reader and
+ *                 checker say whether each robot's file is in the repository, and alerts is
+ *                 { sha, data } for the daily check's own file (data is null when it cannot be
+ *                 read). That file is only ever read here: the check alone writes it.
  *   sent          how many files changed on GitHub; received: how many things changed on this device
  *   unreadable    files on GitHub this version of the app could not read. They are left exactly as
  *                 they are, and this device's copy of them is neither changed nor sent.
@@ -214,6 +219,13 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
       if (gone.has(owner)) del(path); else pictures[path] = sha;
     }
 
+    // How the daily check is going, from its own file. Fetched again only when it has changed.
+    let alerts = null;
+    if (theirFiles.has(LEDGER)) {
+      const sha = theirFiles.get(LEDGER);
+      alerts = base.alerts && base.alerts.sha === sha ? base.alerts : { sha, data: readLedger(await client.blob(sha)) };
+    }
+
     let commit = head.commit;
     if (entries.length) {
       commit = await client.commit({ parent: head.commit, tree: head.tree, entries, message: describe(device, changed, removed, other) });
@@ -227,7 +239,7 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
 
     return {
       state, changed: received > 0, sent: entries.length, received, unreadable, sentRequests, doneAsks,
-      base: { head: commit, files, inbox, pictures, reader: theirFiles.has(READER_FILE) },
+      base: { head: commit, files, inbox, pictures, reader: theirFiles.has(READER_FILE), checker: theirFiles.has(CHECK_FILE), alerts },
     };
   }
   throw new Error('The records kept changing while syncing. Try again in a moment.');

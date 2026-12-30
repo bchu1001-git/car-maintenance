@@ -12,6 +12,10 @@
 //   inbox/<id>/<n>.jpg  the cut pictures, until they are read
 //   pictures/<id>/<n>.jpg   the same pictures, kept with the visit once it has been read
 //
+// And one file that belongs to the daily check (robots/daily-check.mjs), which alone writes it. The
+// app reads it to show how the check is going (js/alerts.js knows its shape):
+//   alerts.json         { v, checked, todos, asked, failing }
+//
 // Anything else in the repository belongs to something else and is never touched.
 
 import { itemById } from '../items.js';

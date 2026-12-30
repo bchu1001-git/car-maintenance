@@ -18,6 +18,9 @@ You will make two keys. Each one opens a single repository and nothing else:
 - a **publishing key** for `car-maintenance`, pasted into Terminal each time you publish and never saved;
 - a **device key** for `car-records`, pasted into the app once on each device.
 
+Step 9, which is optional, adds a third: a key for the repository the ToDo app syncs with, saved as
+a secret in `car-records`.
+
 ---
 
 ## 1. Make the public repository
@@ -272,6 +275,166 @@ job it was taken off, and a fee or tax that was read twice (as a row and again a
 once. Each time it does that last one, it says so under **Look at these first**, because the total is
 then worth a second look.
 
+## 9. Car to-dos in ToDo, and the odometer email (once)
+
+A second small program that GitHub runs inside `car-records`, the daily check, does two things.
+
+**Car to-dos.** Each morning it works out what is coming due, by the same rules as the app, and adds
+a to-do to the **Home** project in the ToDo app. The title starts `Car:`, the date is the day the
+service is due, and it reminds you at 9:00 the next morning.
+
+- One to-do is written when an item comes within 500 miles or 30 days.
+- If that one is no longer open in ToDo when the day comes, and the service is still not in the
+  log, a second one says it is due now. Nothing more is written for that item until it is done again.
+- It only adds. It never changes or removes anything in ToDo, and it never makes a project. Ticking
+  a to-do off in ToDo does not log the service: log it in the Car app.
+- A to-do shows up when ToDo next syncs. Its date is the one worked out on the day it was written
+  and is not moved afterwards; the Car app always shows the current one.
+
+**The odometer email.** Early each month, if no mileage was typed into the app the month before (as
+a reading, or on a visit), GitHub emails you to ask for it. Type it in the app, or reply to the
+email with only the number. A reply is saved as a reading, and the rest of the reply (a signature,
+the quoted message) is removed from `car-records` straight away. A reading that came by reply does
+not count as typed in the app, so a month answered only by email is asked again the next month.
+
+This needs the ToDo app to be syncing with a repository of its own. It also sends a little to
+GitHub's email: the to-dos themselves never go by email, only the monthly question, its answer, and
+one message if the to-dos stop getting through.
+
+### 9a. Publish this version
+
+```bash
+cd ~/Documents/Car/app
+```
+
+```bash
+scripts/publish.sh "Car to-dos and the odometer email"
+```
+
+### 9b. Make a key for ToDo's repository
+
+Do steps 9b to 9e in a browser that is signed in to github.com as you.
+
+1. Open https://github.com/settings/personal-access-tokens/new?name=Car+to-dos&expires_in=none&contents=write
+   By hand: press your picture at the top right, then **Settings**, **Developer settings**,
+   **Personal access tokens**, **Fine-grained tokens**, **Generate new token**, name it
+   `Car to-dos`, and under **Expiration** choose **No expiration**.
+2. Under **Repository access**, choose **Only select repositories**, then pick the repository ToDo
+   syncs with. (In ToDo, **Settings**, **Sync** shows its name as `owner/name`.) Pick only that one.
+3. Check that **Contents** says **Read and write**. By hand it is under **Permissions**, then
+   **Repository permissions**.
+4. Click **Generate token** and copy the key.
+
+This key can read and change ToDo's repository and nothing else. The check uses it only to add
+to-dos.
+
+### 9c. Save the key in `car-records`
+
+1. Open https://github.com/YOUR-USERNAME/car-records/settings/secrets/actions/new
+   By hand: open `car-records`, then **Settings**, **Secrets and variables**, **Actions**, **New
+   repository secret**.
+2. **Name:** type exactly `TODO_KEY`
+3. **Secret:** paste the key.
+4. Press **Add secret**.
+
+### 9d. Add the file that starts the check
+
+The easiest way is from the app, because the file is written for you there, with the name of ToDo's
+repository and your own time zone filled in:
+
+1. In the app, open **Settings**, then **To-dos and the email**.
+2. Under step 3 there, type the repository ToDo syncs with, the way ToDo shows it.
+3. Press **Copy the file's text**.
+4. On GitHub, open `car-records`. Press **Add file**, then **Create new file**.
+5. In the name box, paste: `.github/workflows/car-check.yml`
+6. In the large box, paste the text you copied.
+7. Press **Commit changes**, then **Commit changes** again in the box that appears.
+
+If you would sooner paste from this page, this is the same file with two things for you to change:
+put the name of ToDo's repository in place of `YOUR-TODO-REPOSITORY`, and your time zone (for example
+`America/Chicago`) in place of `UTC` on the `CAR_ZONE` line. The `17 10` on the `cron` line is when
+it runs each day, as minutes and hour on GitHub's clock, which is UTC.
+
+```yaml
+# Checks each morning what is coming due on the car and adds Car to-dos to the ToDo app.
+# Early each month it asks for the odometer by email when no reading was typed the month before.
+# It was added by following Settings, To-dos and the email, in the Car app. Deleting this file is
+# safe: the to-dos and the email simply stop.
+name: Car check
+
+on:
+  schedule:
+    - cron: '17 10 * * *'
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to run
+        type: choice
+        default: The daily check
+        options:
+          - The daily check
+          - A test to-do
+          - A test email
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: car-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: "github.event_name != 'issue_comment' || (github.event.comment.user.login == github.repository_owner && startsWith(github.event.issue.title, 'Car: odometer'))"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Get the records
+        uses: actions/checkout@v7
+        with:
+          path: records
+      - name: Get the check from the app
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository_owner }}/car-maintenance
+          path: app
+      - name: Run the check
+        env:
+          CAR_ZONE: UTC
+          CAR_APP: car-maintenance
+          TODO_REPO: ${{ github.repository_owner }}/YOUR-TODO-REPOSITORY
+          TODO_KEY: ${{ secrets.TODO_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CAR_RUN: ${{ github.event_name == 'issue_comment' && 'reply' || inputs.what }}
+          REPLY_TEXT: ${{ github.event.comment.body }}
+          REPLY_ID: ${{ github.event.comment.id }}
+          REPLY_ISSUE: ${{ github.event.issue.number }}
+          REPLY_TITLE: ${{ github.event.issue.title }}
+        run: node app/robots/daily-check.mjs records
+```
+
+The file holds no key. `${{ github.repository_owner }}` is filled in by GitHub with your own account.
+
+### 9e. Try it
+
+1. In the app, open **Settings**, then **To-dos and the email**, and press **Check again**. It
+   should say **Set up**.
+2. On GitHub, open `car-records`, press **Actions**, then **Car check** in the list on the left,
+   then **Run workflow**. Under **What to run** choose **A test to-do** and press the green **Run
+   workflow**.
+3. A minute later, open ToDo and sync it. **Car: test to-do, delete me** is in **Home**. Delete it.
+4. Run the workflow again, this time choosing **A test email**. An email from GitHub arrives, titled
+   **Car: odometer check ... (test)**. Reply to it with a number. Within a minute or two an answer
+   comes back saying what was read. Nothing is saved from a test.
+5. Run it once more, choosing **The daily check**, to have the to-dos that are owed today written
+   now. Or leave it: it runs by itself each morning.
+
+After that, **Settings**, **To-dos and the email** shows when the check last ran and what it has
+written.
+
 ## After that
 
 - **Syncing is automatic.** The app syncs when it opens, a few seconds after a change, when you leave
@@ -301,9 +464,16 @@ then worth a second look.
 | **The reader has no key.** | Step 8c was skipped, or the name was not exactly `GEMINI_API_KEY`. |
 | **Could not be read**, with a reason about the AI service | The free service was busy or over its limit. Wait a few minutes and press **Send it again**. |
 | **That file could not be opened.** | Take a picture of each page instead of using the PDF. |
+| An email titled **Car: to-dos are not getting through** | It says why. The usual causes are a key for ToDo's repository that has expired or was deleted (do steps 9b and 9c again, with the same name `TODO_KEY`), or a different name for ToDo's repository (correct the `TODO_REPO` line in `.github/workflows/car-check.yml`). It closes by itself once to-dos are written again. |
+| **The check has stopped running** in the app | On GitHub, open `car-records`, **Actions**, **Car check**. The newest run says what went wrong; **Run workflow** starts it again. |
+| No to-do in ToDo after a run | ToDo shows it only after it syncs. Then look in the **Home** project. The check needs a project named Home. |
+| No odometer email arrived | GitHub sends it to the address on your GitHub account, and only if **Settings**, **Notifications** there has email switched on for **Participating, @mentions and custom**. |
 
 If a phone is lost, delete its key at https://github.com/settings/personal-access-tokens and make a
 new one for the devices you still have.
+
+To stop the to-dos and the email, delete `.github/workflows/car-check.yml` from `car-records`, and
+delete the `Car to-dos` key at https://github.com/settings/personal-access-tokens
 
 ## What syncing never does
 

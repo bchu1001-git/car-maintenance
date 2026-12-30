@@ -40,7 +40,22 @@ export function today(now = new Date()) {
   return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
 }
 
+/**
+ * The day it is in a named time zone ('America/Chicago') at the moment `now`. A robot on GitHub runs
+ * on a clock set to UTC, so it has to be told where the car is. Null for a zone nobody knows.
+ */
+export function todayIn(zone, now = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+    const get = (type) => parts.find((x) => x.type === type).value;
+    const day = `${get('year')}-${get('month')}-${get('day')}`;
+    return isDate(day) ? day : null;
+  } catch { return null; }
+}
+
 export const year = (iso) => +iso.slice(0, 4);
+/** "December" */
+export const monthLong = (iso) => LONG[+iso.slice(5, 7) - 1];
 
 /** "Dec 22" */
 export const md = (iso) => `${MONTHS[+iso.slice(5, 7) - 1]} ${+iso.slice(8, 10)}`;

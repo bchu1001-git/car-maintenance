@@ -14,6 +14,7 @@ import { settings, readings } from './ui/settings.js';
 import { odometerSheet, doneSheet, anyOpen } from './ui/sheets.js';
 import { ruleSheet } from './ui/rule.js';
 import { add, invoice, check, readerSetup } from './ui/invoice.js';
+import { checkSetup } from './ui/alerts.js';
 import { startAutoSync, onStatus, status, settled, invoicesNow, readerReady } from './sync/auto.js';
 
 // On this Mac the app is served by scripts/dev-server.mjs, which can hand it the records kept in a folder.
@@ -34,6 +35,7 @@ const ROUTES = [
   [/^\/invoice$/, invoice, 'add', true],
   [/^\/check\/([a-z0-9]+)$/, check, 'add', true],
   [/^\/reader$/, readerSetup, 'home'],
+  [/^\/alerts$/, checkSetup, 'home'],
   [/^\/edit\/([a-z0-9]+)$/, edit, 'log', true],
   [/^\/settings$/, settings, 'home'],
   [/^\/readings$/, readings, 'home'],

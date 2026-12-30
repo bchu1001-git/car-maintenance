@@ -10,6 +10,8 @@ A small web app that tracks one car's maintenance: what was done, what it cost, 
   personal (as many as there are), and it is read into a visit for you to check. Only the cut
   picture leaves the device. A reading of a visit that is already in the log takes its place.
 - **Sync** keeps the records the same on every device, through a private GitHub repository of your own.
+- **To-dos:** a daily check that GitHub runs in that private repository adds a to-do to the ToDo app
+  when something comes due, and asks for the odometer by email in a month when none was typed in.
 - **Offline:** it opens and takes changes with no connection.
 
 It is plain HTML, CSS and JavaScript, with no build step. The one piece of outside code is Mozilla's

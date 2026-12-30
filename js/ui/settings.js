@@ -62,6 +62,7 @@ export function settings(ctx) {
     h('h2', { class: 'label' }, 'Sync'),
     syncPanel(ctx),
     h('a', { class: 'more', href: '#/reader' }, 'Reading invoices', icon('next')),
+    h('a', { class: 'more', href: '#/alerts' }, 'To-dos and the email', icon('next')),
 
     h('h2', { class: 'label' }, 'Your records'),
     h('section', { class: 'panel' },
@@ -89,13 +90,13 @@ export function readings(ctx) {
   return h('div', null,
     back('Settings', '#/settings'),
     h('h1', null, 'Odometer readings'),
-    h('p', { class: 'sub' }, 'From your visits, and the ones typed into the app.'),
+    h('p', { class: 'sub' }, 'From your visits, the ones typed into the app, and any sent as a reply to the odometer email.'),
     all.length
       ? h('section', { class: 'list' }, all.map((r) => {
         const mine = r.from === 'visit' ? null : typed.get(r.date + ':' + r.miles);
         return h('div', { class: 'row' },
           h('div', { class: 'row-line' }, h('span', { class: 'row-name num' }, n0(r.miles)), h('span', { class: 'amt' }, D.mdy(r.date))),
-          h('div', { class: 'row-line' }, h('span', { class: 'row-sub' }, r.from === 'visit' ? 'From a visit' : 'Typed in'),
+          h('div', { class: 'row-line' }, h('span', { class: 'row-sub' }, r.from === 'visit' ? 'From a visit' : r.from === 'email' ? 'From a reply to the odometer email' : 'Typed in'),
             mine ? h('button', { class: 'btn quiet danger', type: 'button', onclick: remove(mine) }, 'Remove') : null));
       }))
       : h('div', { class: 'empty' }, h('b', null, 'No readings yet'), 'Tap the big number on Home to set the odometer.'));

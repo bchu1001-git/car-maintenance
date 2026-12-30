@@ -123,6 +123,14 @@ export function invoicesNow() {
 /** Whether the reader robot's file is in the repository, as of the last sync. */
 export const readerReady = () => !!store.syncBase().reader;
 
+/** Whether the daily check's file is in the repository, as of the last sync. */
+export const checkReady = () => !!store.syncBase().checker;
+/**
+ * What the daily check last wrote down about itself, as of the last sync: { checked, todos, asked,
+ * failing }. Null when it has not run yet, or when its file could not be read.
+ */
+export const checkNotes = () => (store.syncBase().alerts || {}).data || null;
+
 function schedulePoll() {
   clearTimeout(pollTimer);
   if (!store.syncConfig() || Date.now() > pollUntil || !invoicesNow().some((i) => i.state !== 'failed')) return;
