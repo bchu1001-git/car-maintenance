@@ -36,3 +36,15 @@ export function reading(change) {
   if (change) change(copy);
   return copy;
 }
+
+// A made-up answer for a made-up gas receipt: three printed numbers that fit each other.
+export const FUEL_READING = {
+  gallons: 11.842, price_per_gallon: 3.479, fuel_total: 41.2, total: 41.2, other_items: false,
+  station: 'CORNER GAS #204', date: '2026-11-04', unsure: [],
+};
+
+export function fuelReading(change) {
+  const copy = JSON.parse(JSON.stringify(FUEL_READING));
+  if (change) change(copy);
+  return copy;
+}

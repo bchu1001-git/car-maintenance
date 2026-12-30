@@ -7,21 +7,26 @@
 // owner to check, moves the pictures beside it, and removes the request. When a request cannot be
 // read, the reason is written into the request, where the app shows it.
 //
+// A request whose id starts with f is a gas receipt. What is read from it is written into the
+// request itself, which then waits there until the owner has checked it and saved the fill-up.
+//
 // Needs Node 20 or later and nothing else. The key comes from the environment (GEMINI_API_KEY).
 //
 // To try the reader by itself on pictures that have already been cut:
 //   GEMINI_API_KEY=... node robots/read-invoice.mjs --try page1.jpg [page2.jpg]
+//   GEMINI_API_KEY=... node robots/read-invoice.mjs --try-fuel receipt.jpg
 
 import { readFile, writeFile, readdir, mkdir, rename, rm, stat } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { visitFromReading } from '../js/invoice.js';
+import { fillupFromReading } from '../js/receipt.js';
 import { Problem } from '../js/ops.js';
 import { isDate, today } from '../js/dates.js';
 import {
   requestIdOf, requestPath, sentPicture, keptPicture, visitPath, readRequest, serializeRequest,
-  serializeVisit, readDeleted, DELETED, LAYOUT_FILE, checkLayout,
+  serializeVisit, readDeleted, DELETED, LAYOUT_FILE, checkLayout, isReceipt, readFillups, FILLUPS,
 } from '../js/sync/files.js';
 import { read as readWithGemini, ReadError } from './reader.mjs';
 
@@ -35,7 +40,7 @@ async function picturesOf(dir, request) {
   let total = 0;
   for (let n = 1; n <= request.pages; n += 1) {
     let data;
-    try { data = await readFile(path.join(dir, sentPicture(request.id, n))); } catch { throw new ReadError('A picture is missing from what was sent. Send the invoice again.'); }
+    try { data = await readFile(path.join(dir, sentPicture(request.id, n))); } catch { throw new ReadError(isReceipt(request.id) ? 'A picture is missing from what was sent. Send the receipt again.' : 'A picture is missing from what was sent. Send the invoice again.'); }
     if (data.length > MAX_PICTURE) throw new ReadError('A picture is too large to read.');
     total += data.length;
     out.push({ data, type: 'image/jpeg' });
@@ -44,8 +49,8 @@ async function picturesOf(dir, request) {
   return out;
 }
 
-/** Moves a request's pictures beside its visit and takes the request away. */
-async function file(dir, request) {
+/** Moves a request's pictures to where they are kept, beside its visit or its fill-up. */
+async function keep(dir, request) {
   for (let n = 1; n <= request.pages; n += 1) {
     const from = path.join(dir, sentPicture(request.id, n));
     if (!(await exists(from))) continue;
@@ -53,12 +58,24 @@ async function file(dir, request) {
     await mkdir(path.dirname(to), { recursive: true });
     await rename(from, to);
   }
+  await rm(path.join(dir, 'inbox', request.id), { recursive: true, force: true });
+}
+
+/** Moves a request's pictures beside its visit and takes the request away. */
+async function file(dir, request) {
+  await keep(dir, request);
   await discard(dir, request);
 }
 
 async function discard(dir, request) {
   await rm(path.join(dir, 'inbox', request.id), { recursive: true, force: true });
   await rm(path.join(dir, requestPath(request.id)), { force: true });
+}
+
+/** Takes away everything of a receipt whose fill-up was removed: the request and both sets of pictures. */
+async function forget(dir, request) {
+  await rm(path.join(dir, 'pictures', request.id), { recursive: true, force: true });
+  await discard(dir, request);
 }
 
 /**
@@ -76,8 +93,9 @@ export async function stopIfNewer(dir) {
 }
 
 /**
- * Works through every request waiting in `dir`. `read` is given { pictures } and returns the
- * reader's answer. Returns { read: [ids], failed: [{ id, reason }], cleared: [ids] }.
+ * Works through every request waiting in `dir`. `read` is given { pictures, kind } and returns the
+ * reader's answer; kind is 'fuel' for a gas receipt and 'invoice' otherwise. Returns
+ * { read: [ids], failed: [{ id, reason }], cleared: [ids] }.
  */
 export async function processRequests(dir, { read, now = () => new Date().toISOString() }) {
   const out = { read: [], failed: [], cleared: [] };
@@ -85,16 +103,27 @@ export async function processRequests(dir, { read, now = () => new Date().toISOS
   let names = [];
   try { names = (await readdir(path.join(dir, 'inbox'))).sort(); } catch { return out; }
   let removed = new Set();
+  let removedFuel = new Set();
   try {
     const gone = readDeleted(await readFile(path.join(dir, DELETED), 'utf8')) || [];
     removed = new Set(gone.filter((d) => d.kind === 'visit').map((d) => d.id));
+    removedFuel = new Set(gone.filter((d) => d.kind === 'fillup').map((d) => d.id));
   } catch { /* nothing has been removed yet */ }
+  let filled = new Set();
+  try { filled = new Set((readFillups(await readFile(path.join(dir, FILLUPS), 'utf8')) || []).map((f) => f.id)); } catch { /* no fill-up yet */ }
 
   for (const name of names) {
     const id = requestIdOf('inbox/' + name);
     if (!id) continue;
     const request = readRequest(await readFile(path.join(dir, requestPath(id)), 'utf8'), id);
     if (!request || request.error) continue;      // not one this robot understands, or waiting for the owner
+    if (isReceipt(id)) {
+      const did = await readReceipt(dir, request, { read, now, saved: filled.has(id), removed: removedFuel.has(id) && !filled.has(id) });
+      if (did.read) out.read.push(id);
+      else if (did.cleared) out.cleared.push(id);
+      else if (did.failed) out.failed.push({ id, reason: did.failed });
+      continue;
+    }
     try {
       if (await exists(path.join(dir, visitPath(id)))) {       // read on an earlier run that did not get to tidy up
         await file(dir, request);
@@ -107,7 +136,7 @@ export async function processRequests(dir, { read, now = () => new Date().toISOS
         continue;
       }
       const pictures = await picturesOf(dir, request);
-      const reading = await read({ pictures });
+      const reading = await read({ pictures, kind: 'invoice' });
       const stamp = now();
       let made;
       try {
@@ -130,6 +159,32 @@ export async function processRequests(dir, { read, now = () => new Date().toISOS
     }
   }
   return out;
+}
+
+/**
+ * One gas receipt. What is read goes into the request, for the owner to check in the app, and the
+ * pictures go to where they are kept. Nothing is written into the fill-ups: only the owner's own
+ * save makes a fill-up.
+ */
+async function readReceipt(dir, request, { read, now, saved, removed }) {
+  const id = request.id;
+  try {
+    if (removed) { await forget(dir, request); return { cleared: true }; }        // its fill-up was removed in the meantime
+    if (saved) { await file(dir, request); return { cleared: true }; }            // checked and saved already
+    if (request.reading) return {};                                               // read, and waiting for the owner
+    const pictures = await picturesOf(dir, request);
+    const reading = await read({ pictures, kind: 'fuel' });
+    const made = fillupFromReading(reading, { sentOn: isDate(request.day) ? request.day : request.at.slice(0, 10) });
+    if (made.empty) throw new ReadError(request.pages === 1 ? 'No fuel sale could be found in this picture.' : 'No fuel sale could be found in these pictures.');
+    await writeFile(path.join(dir, requestPath(id)), serializeRequest({ ...request, read: now(), reading: made.fuel }));
+    await keep(dir, request);
+    return { read: true };
+  } catch (err) {
+    const reason = (err instanceof ReadError ? err.message : 'The reader stopped with a fault: ' + String((err && err.message) || err)).slice(0, 300);
+    const failed = { ...request, error: reason, failed: now(), tries: (request.tries || 0) + 1 };
+    try { await writeFile(path.join(dir, requestPath(id)), serializeRequest(failed)); } catch { /* it stays as it was and is tried on the next run */ }
+    return { failed: reason };
+  }
 }
 
 // ---------- saving the result back ----------
@@ -161,7 +216,10 @@ export function save(dir, message, { tries = 4, pause = 1500 } = {}) {
 
 function summary(out) {
   const parts = [];
-  if (out.read.length) parts.push(out.read.length === 1 ? '1 invoice read' : out.read.length + ' invoices read');
+  const receipts = out.read.filter(isReceipt).length;
+  const invoices = out.read.length - receipts;
+  if (invoices) parts.push(invoices === 1 ? '1 invoice read' : invoices + ' invoices read');
+  if (receipts) parts.push(receipts === 1 ? '1 receipt read' : receipts + ' receipts read');
   if (out.failed.length) parts.push(out.failed.length === 1 ? '1 could not be read' : out.failed.length + ' could not be read');
   if (out.cleared.length) parts.push('tidied up');
   return 'Reader: ' + (parts.join(', ') || 'nothing to do');
@@ -169,7 +227,13 @@ function summary(out) {
 
 async function main() {
   const key = process.env.GEMINI_API_KEY || '';
-  const read = ({ pictures }) => readWithGemini({ pictures, key });
+  const read = ({ pictures, kind }) => readWithGemini({ pictures, key, kind });
+  if (process.argv[2] === '--try-fuel') {
+    const pictures = await Promise.all(process.argv.slice(3).map(async (f) => ({ data: await readFile(f), type: 'image/jpeg' })));
+    const reading = await read({ pictures, kind: 'fuel' });
+    console.log(JSON.stringify({ reading, fillup: fillupFromReading(reading, { sentOn: today() }) }, null, 1));
+    return;
+  }
   if (process.argv[2] === '--try') {
     const pictures = await Promise.all(process.argv.slice(3).map(async (f) => ({ data: await readFile(f), type: 'image/jpeg' })));
     const reading = await read({ pictures });

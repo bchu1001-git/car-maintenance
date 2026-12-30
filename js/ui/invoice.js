@@ -40,9 +40,17 @@ const readyRow = (v) => h('a', { class: 'row', href: '#/check/' + v.id },
 function waitingRow(ctx, w) {
   const minutes = (Date.now() - Date.parse(w.at)) / 60000;
   const ask = (what, done) => async () => { await askAbout(w.id, what); ctx.toast(done); ctx.redraw(); };
+  const unsent = w.state === 'queued';
   const discard = async () => {
-    const yes = await confirmSheet({ title: 'Throw this invoice away?', text: 'Its pictures are removed from your private repository. This cannot be undone.', yes: 'Throw away', danger: true });
-    if (yes) ask('discard', 'Thrown away.')();
+    // One that has not left this device yet is only here, so the question says that and no more.
+    const yes = await confirmSheet(unsent
+      ? { title: 'Remove this invoice before it is sent?', text: 'It has not been sent yet. Its pictures are removed from this device.', yes: 'Remove it', danger: true }
+      : { title: 'Throw this invoice away?', text: 'Its pictures are removed from your private repository. This cannot be undone.', yes: 'Throw away', danger: true });
+    if (!yes) return;
+    // It may have gone while the question was open, so the answer comes from what was really done.
+    const was = await askAbout(w.id, 'discard');
+    ctx.toast(was === 'unsent' ? 'Removed. Nothing was sent.' : 'Thrown away.');
+    ctx.redraw();
   };
   const again = button('Send it again', ask('again', 'Sent to be read again.'));
   let line;
@@ -92,29 +100,50 @@ export function invoiceNote(ctx) {
       ready.length === 1 ? 'An invoice is ready to check' : `${ready.length} invoices are ready to check`, icon('next'));
   }
   if (waiting.some((w) => w.state === 'failed')) return h('a', { class: 'more', href: '#/add' }, 'An invoice could not be read', icon('next'));
+  if (waiting.length && waiting.every((w) => w.state === 'queued')) return h('a', { class: 'more', href: '#/add' }, waiting.length === 1 ? 'An invoice is waiting to be sent' : `${waiting.length} invoices are waiting to be sent`, icon('next'));
   if (waiting.length) return h('a', { class: 'more', href: '#/add' }, waiting.length === 1 ? 'An invoice is being read…' : `${waiting.length} invoices are being read…`, icon('next'));
   return null;
 }
 
 // ---------- choose, cut, look over, send ----------
 
-let work = null;     // the invoice being prepared: { pages: [{ canvas, top, bottom, gaps, bars, none }], at, step, shop, kind }
+let work = null;     // what is being prepared: { way, pages: [{ canvas, top, bottom, gaps, bars, none }], at, step, shop, kind }
+
+// What differs between the things that can be sent to the reader. An invoice is the usual one; the
+// Fuel tab hands in its own for a gas receipt (js/ui/fuel.js).
+//   before()          extra fields for the last step, above the Send button
+//   check()           null, { stop: text } when it cannot be sent, or { ask: text, key } to ask once
+//   send(pictures, work)   sends it; `sent` is what the app says afterwards
+const INVOICE = {
+  key: 'invoice', home: '#/add', title: 'Read an invoice', another: 'Add another page', where: true,
+  intro: 'Choose the shop’s PDF, or take a picture of each page. Next you cut out whatever is personal, and only what is left is sent.',
+  choose: 'Choose a PDF or pictures', from: 'From your files, your photos or the camera',
+  connect: 'The pictures of an invoice are kept only in your private repository, and that is also where they are read. Connect this device under Sync, then come back.',
+  setup: 'Reading an invoice needs three small things added to your private repository, once. It takes a few minutes.',
+  personal: 'Nothing of the customer’s name, address, phone, email, member number, card, plate or VIN should show.',
+  send: (pictures, w) => sendInvoice({ id: newId('v'), shop: w.shop.trim(), pictures }),
+  sent: 'Sent. It usually takes about a minute to be read.',
+};
 const uncut = () => ({ top: 0, bottom: 1, gaps: [], bars: [], none: false, fromLast: false });
 const newPage = (canvas) => ({ canvas, ...uncut() });
 
 // The cut for a shop is remembered on this device, as shares of the page, so the next invoice from
-// the same shop starts with it in place.
+// the same shop starts with it in place. Only an invoice has a shop to remember it by: a gas
+// receipt starts with nothing cut, because a cover left over from another station's receipt
+// could hide the very numbers that are wanted.
+const keepsCuts = () => work.way === 'invoice';
 const cutKey = () => (work.shop.trim().toLowerCase() || '?') + '|' + work.kind;
 function remembered() {
   try { return JSON.parse(store.pref('cuts') || '{}') || {}; } catch { return {}; }
 }
 function remember() {
+  if (!keepsCuts()) return;
   const all = remembered();
   all[cutKey()] = work.pages.map((p) => ({ top: p.top, bottom: p.bottom, gaps: p.gaps, bars: p.bars, none: p.none }));
   store.setPref('cuts', JSON.stringify(all));
 }
 function useRemembered() {
-  const last = remembered()[cutKey()];
+  const last = keepsCuts() ? remembered()[cutKey()] : null;
   let used = false;
   if (Array.isArray(last)) {
     work.pages.forEach((p, i) => {
@@ -130,32 +159,32 @@ function useRemembered() {
   return used;
 }
 
-export function invoice(ctx) {
+export function invoice(ctx, way = INVOICE) {
   const root = h('div');
   const config = store.syncConfig();
   if (!config) {
-    root.append(back('Back', '#/add'), h('h1', null, 'Read an invoice'),
+    root.append(back('Back', way.home), h('h1', null, way.title),
       h('div', { class: 'panel' },
         h('div', { class: 'kicker' }, 'Connect this device first'),
-        h('p', { class: 'note' }, 'The pictures of an invoice are kept only in your private repository, and that is also where they are read. Connect this device under Sync, then come back.'),
+        h('p', { class: 'note' }, way.connect),
         h('div', { class: 'actions' }, h('a', { class: 'btn main', href: '#/settings' }, 'Open Settings'))));
     return root;
   }
   if (!readerReady()) {
-    root.append(back('Back', '#/add'), h('h1', null, 'Read an invoice'),
+    root.append(back('Back', way.home), h('h1', null, way.title),
       h('div', { class: 'panel' },
         h('div', { class: 'kicker' }, 'Set up the reader first'),
-        h('p', { class: 'note' }, 'Reading an invoice needs three small things added to your private repository, once. It takes a few minutes.'),
+        h('p', { class: 'note' }, way.setup),
         h('div', { class: 'actions' }, h('a', { class: 'btn main', href: '#/reader' }, 'Show me the steps'))));
     return root;
   }
-  if (!work) work = { pages: [], at: 0, step: 'pick', shop: '', kind: 'photo' };
+  if (!work || work.way !== way.key) work = { way: way.key, pages: [], at: 0, step: 'pick', shop: '', kind: 'photo' };
   if (!work.pages.length) work.step = 'pick';
   work.at = Math.min(work.at, Math.max(0, work.pages.length - 1));
 
   const go = (step, at = work.at) => { work.step = step; work.at = at; paint(); window.scrollTo(0, 0); };
   const paint = () => root.replaceChildren(...[work.step === 'cut' ? cut() : work.step === 'look' ? look() : pick()].flat(Infinity).filter(Boolean));
-  const startOver = () => { work = null; ctx.go('#/add'); };
+  const startOver = () => { work = null; ctx.go(way.home); };
 
   // --- 1. choose the file
   function pick() {
@@ -186,12 +215,12 @@ export function invoice(ctx) {
     } });
     const some = work.pages.length;
     return [
-      some ? h('button', { class: 'back', type: 'button', onclick: () => go('cut', some - 1) }, icon('back'), 'Back') : back('Back', '#/add'),
-      h('h1', null, some ? 'Add another page' : 'Read an invoice'),
+      some ? h('button', { class: 'back', type: 'button', onclick: () => go('cut', some - 1) }, icon('back'), 'Back') : back('Back', way.home),
+      h('h1', null, some ? way.another : way.title),
       h('p', { class: 'sub' }, some
-        ? `${pagesText(some)} so far. Choose the next page.`
-        : 'Choose the shop’s PDF, or take a picture of each page. Next you cut out whatever is personal, and only what is left is sent.'),
-      h('label', { class: 'pick' }, input, h('b', null, 'Choose a PDF or pictures'), h('span', null, 'From your files, your photos or the camera')),
+        ? `${pagesText(some)} so far. Choose the next one.`
+        : way.intro),
+      h('label', { class: 'pick' }, input, h('b', null, way.choose), h('span', null, way.from)),
       busy, problem,
     ];
   }
@@ -418,7 +447,7 @@ export function invoice(ctx) {
     setMode('cut');
 
     const shops = [...new Set(ctx.state.visits.map((v) => v.shop).filter(Boolean))].sort();
-    const where = work.at === 0 ? [
+    const where = way.where && work.at === 0 ? [
       h('label', { class: 'field' }, h('span', null, 'Where ', h('em', null, 'optional')),
         h('input', { type: 'text', autocomplete: 'off', list: 'cut-shops', value: work.shop, onchange: (e) => {
           work.shop = e.target.value;
@@ -436,12 +465,12 @@ export function invoice(ctx) {
       bar, modeHint, box,
       h('label', { class: 'check' }, none, 'There is nothing to cut on this page'),
       h('h2', { class: 'label' }, 'Around each cut, enlarged'),
-      h('p', { class: 'foot first' }, 'Each one is shown as its left half, then its right half. The grey line is where a part was cut out. Nothing of the customer’s name, address, phone, email, member number, card, plate or VIN should show.'),
+      h('p', { class: 'foot first' }, 'Each one is shown as its left half, then its right half. The grey line is where a part was cut out. ' + way.personal),
       edges,
       h('div', { class: 'actions' },
         button('Turn it', () => { p.canvas = turned(p.canvas); Object.assign(p, uncut()); paint(); }),
         button('Remove this page', () => { work.pages.splice(work.at, 1); if (!work.pages.length) work.step = 'pick'; work.at = Math.max(0, work.at - 1); paint(); }),
-        last && n < MAX_PAGES ? button('Add another page', () => go('pick')) : null),
+        last && n < MAX_PAGES ? button(way.another, () => go('pick')) : null),
       hint,
       h('div', { class: 'actions' }, next),
     ];
@@ -451,7 +480,17 @@ export function invoice(ctx) {
   function look() {
     const cuts = work.pages.map((p) => cutPicture(p.canvas, p));
     const problem = h('p', { class: 'problem', role: 'alert', hidden: true });
+    let agreed = null;
     const sendButton = button('Send to be read', async () => {
+      // Something typed on this step that cannot be right, or that is worth a second look.
+      const c = way.check ? way.check() : null;
+      if (c && (c.stop || agreed !== c.key)) {
+        agreed = c.stop ? null : c.key;
+        problem.textContent = c.stop || c.ask;
+        problem.hidden = false;
+        sendButton.textContent = c.stop ? 'Send to be read' : 'Send it anyway';
+        return;
+      }
       sendButton.disabled = true;
       sendButton.textContent = 'Sending…';
       try {
@@ -459,10 +498,10 @@ export function invoice(ctx) {
         for (const c of cuts) pictures.push(await toBase64(c));
         if (pictures.reduce((a, s) => a + s.length, 0) > 16e6) throw new Error('These pictures are too large to send together. Send fewer pages at a time.');
         remember();
-        await sendInvoice({ id: newId('v'), shop: work.shop.trim(), pictures });
+        const went = await way.send(pictures, work);
         work = null;
-        ctx.toast('Sent. It usually takes about a minute to be read.');
-        ctx.go('#/add', { replace: true });
+        ctx.toast(went ? way.sent : 'Kept on this device. It is sent as soon as there is a connection.');
+        ctx.go(way.home, { replace: true });
       } catch (err) {
         sendButton.disabled = false;
         sendButton.textContent = 'Send to be read';
@@ -475,6 +514,7 @@ export function invoice(ctx) {
       h('h1', null, 'Look it over'),
       h('p', { class: 'sub' }, cuts.length === 1 ? 'This picture is everything that leaves this device.' : `These ${cuts.length} pictures are everything that leaves this device.`),
       cuts.map((c, i) => [cuts.length > 1 ? h('h2', { class: 'label' }, `Page ${i + 1}`) : null, h('div', { class: 'kept' }, c)]),
+      way.before ? way.before() : null,
       h('p', { class: 'foot' }, 'It goes to your private repository on GitHub, and from there to Google’s Gemini service, which reads it. On Google’s free tier, what is sent may be used to improve its products and may be seen by its reviewers.'),
       problem,
       h('div', { class: 'actions' }, button('Start over', startOver), sendButton),
@@ -487,19 +527,19 @@ export function invoice(ctx) {
 
 // ---------- the pictures kept with a visit ----------
 
-function viewer(urls, start) {
+function viewer(urls, start, what) {
   let at = start;
   const img = h('img', { alt: '' });
   const count = h('span', { class: 'note' });
   const set = (i) => {
     at = (i + urls.length) % urls.length;
     img.src = urls[at];
-    img.alt = `Invoice, page ${at + 1}`;
+    img.alt = `${what}, page ${at + 1}`;
     img.classList.remove('zoomed');
     count.textContent = urls.length > 1 ? `Page ${at + 1} of ${urls.length}` : '';
   };
   img.addEventListener('click', () => img.classList.toggle('zoomed'));
-  const dlg = h('dialog', { class: 'sheet viewer', 'aria-label': 'The invoice' },
+  const dlg = h('dialog', { class: 'sheet viewer', 'aria-label': 'The ' + what.toLowerCase() },
     h('div', { class: 'viewer-pic' }, img),
     h('div', { class: 'actions' },
       urls.length > 1 ? button('Previous', () => set(at - 1)) : null,
@@ -510,23 +550,27 @@ function viewer(urls, start) {
   show(dlg);
 }
 
-/** Small pictures of a visit's invoice. Tapping one opens it large. */
-export function pictureStrip(ctx, v) {
+/**
+ * Small pictures of a visit's invoice, or of a fill-up's receipt (`what` is then 'Receipt', and `v`
+ * is { id, pictures: how many }). Tapping one opens it large.
+ */
+export function pictureStrip(ctx, v, what = 'Invoice') {
   const n = v.pictures || 0;
   if (!n) return null;
+  const these = what === 'Invoice' ? 'The pictures of this invoice are' : 'The picture of this receipt is';
   const strip = h('div', { class: 'thumbs' });
   const note = h('p', { class: 'note', hidden: true });
   const urls = [];
   for (let i = 1; i <= n; i += 1) {
-    const img = h('img', { alt: `Invoice, page ${i}` });
-    const thumb = h('button', { class: 'thumb', type: 'button', disabled: true, 'aria-label': `Invoice, page ${i}`, onclick: () => viewer(urls.filter(Boolean), urls.filter(Boolean).indexOf(urls[i - 1])) }, img);
+    const img = h('img', { alt: `${what}, page ${i}` });
+    const thumb = h('button', { class: 'thumb', type: 'button', disabled: true, 'aria-label': `${what}, page ${i}`, onclick: () => viewer(urls.filter(Boolean), urls.filter(Boolean).indexOf(urls[i - 1]), what) }, img);
     strip.append(thumb);
     loadPicture(keptPicture(v.id, i)).then((url) => {
       if (url) { img.src = url; urls[i - 1] = url; thumb.disabled = false; return; }
       thumb.hidden = true;
       note.textContent = store.syncConfig()
-        ? 'The pictures of this invoice are in your private repository and could not be fetched just now.'
-        : 'The pictures of this invoice are in your private repository. Connect this device to see them.';
+        ? these + ' in your private repository and could not be fetched just now.'
+        : these + ' in your private repository. Connect this device to see them.';
       note.hidden = false;
     });
   }

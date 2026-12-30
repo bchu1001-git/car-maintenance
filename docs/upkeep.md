@@ -10,7 +10,7 @@ your GitHub username.
 | --- | --- | --- |
 | The app | In the browser on each device. GitHub Pages serves it from the public repository `car-maintenance`. | Nothing but its address. |
 | The records | The private repository `car-records`, with a full copy on every connected device. | A device key on each device. |
-| The reader | GitHub runs it inside `car-records` when the app sends an invoice. It is started by `.github/workflows/read-invoice.yml` there. | The secret `GEMINI_API_KEY` in `car-records`. |
+| The reader | GitHub runs it inside `car-records` when the app sends an invoice or a gas receipt. It is started by `.github/workflows/read-invoice.yml` there. | The secret `GEMINI_API_KEY` in `car-records`. |
 | The daily check | GitHub runs it inside `car-records` each morning. It is started by `.github/workflows/car-check.yml` there. | The secret `TODO_KEY` in `car-records`. |
 
 The reader and the daily check fetch their code from `car-maintenance` every time they run. So
@@ -65,7 +65,7 @@ Four keys exist. None of them is in the code, and none is in a saved copy of the
 | Publishing key (`Car maintenance publishing`) | Your password manager. Pasted into Terminal at each publish. | Only when you publish. | Make a new one: [setup.md](setup.md) step 2. |
 | Device key (`Car records`) | In the app on each device, and your password manager. | At every sync. | The app says **GitHub did not accept the key.** Make a new one (step 5), press **Disconnect** in Settings, connect again. |
 | ToDo key (`Car to-dos`) | The secret `TODO_KEY` in `car-records`. | Each morning. | You get an email titled **Car: to-dos are not getting through**. Do steps 9b and 9c again with the same secret name. |
-| Reader key | The secret `GEMINI_API_KEY` in `car-records`. | When an invoice is read. | The app says **The reader has no key.** or gives a reason from the AI service. Make a new key (step 8b) and save it again (step 8c). |
+| Reader key | The secret `GEMINI_API_KEY` in `car-records`. | When an invoice or a gas receipt is read. | The app says **The reader has no key.** or gives a reason from the AI service. Make a new key (step 8b) and save it again (step 8c). |
 
 The three GitHub keys were made with no end date. GitHub still removes a key that has not been used
 for a year, which can happen to the publishing key. Making a new one takes a minute.
@@ -92,7 +92,8 @@ A saved copy is a fourth that does not depend on GitHub.
 
 - **Save one:** Settings, **Your records**, **Save a copy of everything**. It is one file named
   `car-records-` and the date. It holds the visits, the fill-ups, the odometer readings, the car's
-  details, your rules and your notes. It does not hold the device key or the pictures of invoices.
+  details, your rules and your notes. It does not hold the device key, the pictures of invoices
+  and gas receipts, or a receipt that was read and not yet checked.
   On an iPhone a sheet opens to ask where the copy goes: choose **Save to Files**, pick a folder
   you will find again (**On My iPhone** is a good one), and press **Save**. On a computer it goes
   to the browser's downloads.
@@ -105,7 +106,7 @@ A saved copy is a fourth that does not depend on GitHub.
   device, under **Before the last load** on the same screen. Open it to see what it would change,
   or save it as a file.
 
-The pictures of invoices are only in `car-records`, under `pictures`. To keep those as well, open
+The pictures of invoices and gas receipts are only in `car-records`, under `pictures`. To keep those as well, open
 `car-records` on GitHub, press **Code**, then **Download ZIP**.
 
 GitHub also keeps every earlier state of `car-records`. Open the repository, press **Commits**,
@@ -159,8 +160,8 @@ Nothing, on the free plans as they stand:
 
 - GitHub Pages is free for a public repository.
 - GitHub gives a private repository 2,000 minutes of Actions a month. The daily check uses about
-  one a day, and reading an invoice about one each.
-- The reader uses the AI service's free tier. A few invoices a month is far below its limits. On
+  one a day, and reading an invoice or a gas receipt about one each.
+- The reader uses the AI service's free tier. A few invoices and receipts a month is far below its limits. On
   the free tier the service's terms let it use what is sent to improve its products, which is one
   reason only the picture you cut is ever sent. Check the current terms if that matters to you.
 

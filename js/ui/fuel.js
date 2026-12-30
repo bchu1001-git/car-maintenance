@@ -1,20 +1,25 @@
 // Fuel: add a fill-up, what the fill-ups add up to, the chart of miles per gallon, and every fill-up.
+// Also a gas receipt: sending a picture of one to the reader, and checking what comes back.
 
 import { h, icon } from './h.js';
 import * as F from '../fuel.js';
 import * as C from '../costs.js';
 import * as D from '../dates.js';
 import * as M from '../model.js';
-import { saveFillup, removeFillup, setFuelFacts, checkReading } from '../ops.js';
+import { saveFillup, removeFillup, setFuelFacts, checkReading, newId } from '../ops.js';
+import { tidyStation } from '../receipt.js';
 import { pref, setPref } from '../store.js';
+import { status, receiptsNow, sendReceipt, askAbout, picturesKept, readerReady, ago } from '../sync/auto.js';
 import { back, n0, saveFile, savedText } from './parts.js';
 import { confirmSheet, show, typedMiles, oddReading } from './sheets.js';
+import { invoice, pictureStrip } from './invoice.js';
 
 // What is typed into the form on the tab. It lives here, not in the form, so that the tab can be
 // redrawn (a sync arrived, the app came back into view) without losing it.
 let draft = null;
 let showAll = false;        // every fill-up, not only the newest
 let picked = null;          // the point of the chart that is read out: { range, i }
+const checking = new Map(); // a receipt's id -> what is typed on the screen where its reading is checked
 
 const HISTORY = 20;
 
@@ -47,9 +52,10 @@ export function typedGallons(text) {
 
 /**
  * The fields for one fill-up. `d` holds what is typed, as text. `old` is the fill-up being
- * changed, if any. `done(saved, tank)` is called after a save.
+ * changed, if any. `id` is the id a new one must get: a fill-up read from a receipt takes the
+ * receipt's, which is how its picture stays with it. `done(saved, tank)` is called after a save.
  */
-function fillupForm(ctx, d, { old = null, done, extra = null }) {
+function fillupForm(ctx, d, { old = null, id = undefined, done, extra = null }) {
   const { state, today } = ctx;
   let agreed = null;
   const others = F.fillups(state).filter((f) => !old || f.id !== old.id);
@@ -70,7 +76,7 @@ function fillupForm(ctx, d, { old = null, done, extra = null }) {
   const say = (text, again) => { problem.textContent = text; problem.hidden = !text; save.textContent = again ? 'Save it anyway' : old ? 'Save' : 'Save fill-up'; };
 
   const read = () => {
-    const input = { id: old ? old.id : undefined, date: d.date, miles: typedMiles(d.miles), gallons: typedGallons(d.gallons), paid: C.toCents(d.paid), station: d.station, partial: d.partial, missed: d.missed };
+    const input = { id: old ? old.id : id, date: d.date, miles: typedMiles(d.miles), gallons: typedGallons(d.gallons), paid: C.toCents(d.paid), station: d.station, partial: d.partial, missed: d.missed };
     let bad = '';
     if (!D.isDate(input.date)) bad = 'Pick the day you filled up.';
     else if (input.date > today) bad = 'That day has not come yet.';
@@ -147,17 +153,21 @@ export function fuel(ctx) {
   if (!draft || !(draft.touched || fuelDirty())) draft = blank(ctx);
   const sum = F.summary(state, today);
 
-  const form = h('section', { class: 'panel' },
-    h('div', { class: 'kicker' }, 'Add a fill-up'),
-    fillupForm(ctx, draft, {
-      done: (saved, tank) => {
-        draft = null;
-        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-        ctx.toast(tank ? `Saved. ${mpg(tank.mpg)} mpg on that tank.` : 'Saved.');
-        ctx.redraw();
-        window.scrollTo(0, 0);
-      },
-    }));
+  const form = [
+    receiptRows(ctx),
+    h('section', { class: 'panel' },
+      h('div', { class: 'kicker' }, 'Add a fill-up'),
+      fillupForm(ctx, draft, {
+        done: (saved, tank) => {
+          draft = null;
+          if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+          ctx.toast(tank ? `Saved. ${mpg(tank.mpg)} mpg on that tank.` : 'Saved.');
+          ctx.redraw();
+          window.scrollTo(0, 0);
+        },
+      }),
+      h('a', { class: 'btn quiet under', href: '#/fuel/receipt' }, 'Or read it from a picture of the receipt')),
+  ];
 
   if (!sum.count) {
     return h('div', null, h('h1', null, 'Fuel'), form,
@@ -210,6 +220,7 @@ function fillupRow(f, tank, today, first) {
     h('div', { class: 'row-sub' }, [`${n0(f.miles)} mi`, `${gal(f.gallons)} gal`, C.money(f.paid), each == null ? '' : `${pump(each)}/gal`].filter(Boolean).join(' · '),
       f.partial ? [' ', h('span', { class: 'tag' }, 'not full')] : null,
       f.missed ? [' ', h('span', { class: 'tag' }, 'one before not logged')] : null,
+      picturesKept(f.id) ? [' ', h('span', { class: 'tag' }, 'receipt')] : null,
       !tank && !f.partial && !f.missed && first ? [' ', h('span', { class: 'tag' }, 'where the count starts')] : null));
 }
 
@@ -409,7 +420,7 @@ export function fillupEdit(ctx, id) {
   if (!old) return h('div', null, back('Fuel', '#/fuel'), h('div', { class: 'empty' }, h('b', null, 'No such fill-up'), 'It may have been removed.'));
   const d = { date: old.date, miles: String(old.miles), gallons: gal(old.gallons), paid: (old.paid / 100).toFixed(2), station: old.station || '', partial: !!old.partial, missed: !!old.missed };
   const remove = async () => {
-    const yes = await confirmSheet({ title: 'Remove this fill-up?', text: `${D.mdy(old.date)}: ${gal(old.gallons)} gallons, ${C.money(old.paid)}. The odometer reading that came with it goes too.`, yes: 'Remove', danger: true });
+    const yes = await confirmSheet({ title: 'Remove this fill-up?', text: `${D.mdy(old.date)}: ${gal(old.gallons)} gallons, ${C.money(old.paid)}. The odometer reading that came with it goes too${picturesKept(old.id) ? ', and so does the picture of its receipt' : ''}.`, yes: 'Remove', danger: true });
     if (!yes) return;
     await ctx.apply((st) => removeFillup(st, old.id, ctx.now()));
     ctx.toast('Removed.');
@@ -418,11 +429,177 @@ export function fillupEdit(ctx, id) {
   return h('div', null,
     back('Fuel', '#/fuel'),
     h('h1', null, 'Fill-up'),
+    pictureStrip(ctx, { id: old.id, pictures: picturesKept(old.id) }, 'Receipt'),
     fillupForm(ctx, d, {
       old,
       extra: h('button', { class: 'btn danger', type: 'button', onclick: remove }, 'Remove'),
       done: () => { ctx.toast('Saved.'); ctx.go('#/fuel'); },
     }));
+}
+
+// ---------- a gas receipt ----------
+
+const button = (label, onclick, cls = 'btn') => h('button', { class: cls, type: 'button', onclick }, label);
+
+/** Sending a picture of a receipt to the reader: the same choosing, cutting and looking over as for an invoice. */
+export function receipt(ctx) {
+  if (!draft) draft = blank(ctx);
+  const d = draft;
+  const odo = M.odometer(ctx.state, ctx.today);
+  return invoice(ctx, {
+    key: 'fuel', home: '#/fuel', title: 'Read a receipt', another: 'Add another picture', where: false,
+    intro: 'Take a picture of the gas receipt, or choose one. Next you cut out whatever is personal, and only what is left is sent. The gallons, the amount, the date and the station are read from it.',
+    choose: 'Take or choose a picture', from: 'From the camera, your photos or your files',
+    connect: 'The picture of a receipt is kept only in your private repository, and that is also where it is read. Connect this device under Sync, then come back.',
+    setup: 'A receipt is read by the same reader as an invoice. It needs three small things added to your private repository, once. It takes a few minutes.',
+    personal: 'Nothing of a name, a card number, or a member or loyalty number should show.',
+    before: () => [
+      h('label', { class: 'field' }, h('span', null, 'Odometer ', h('em', null, 'optional')),
+        h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', enterkeyhint: 'done', value: d.miles, oninput: (e) => { d.miles = e.target.value; d.touched = true; } })),
+      h('p', { class: 'foot hint' }, (odo.last ? `Last reading: ${n0(odo.last.miles)} on ${D.near(odo.last.date, ctx.today)}. ` : '')
+        + 'A receipt does not show the odometer. Type it now if you are at the car, or add it when you check the reading.'),
+    ],
+    check: () => {
+      if (!d.miles.trim()) return null;
+      const miles = typedMiles(d.miles);
+      const k = miles == null ? { ok: false } : checkReading(ctx.state, miles, ctx.today);
+      if (!k.ok) return { stop: 'Type the odometer in whole miles, or leave it empty.' };
+      return k.ask ? { ask: oddReading(k, miles, ctx.today), key: miles } : null;
+    },
+    send: async (pictures) => {
+      const went = await sendReceipt({ id: newId('f'), miles: typedMiles(d.miles), pictures });
+      draft = null;
+      return went;
+    },
+    sent: 'Sent. It usually takes about a minute to be read.',
+  });
+}
+
+const throwAway = (ctx, id, after, unsent = false) => async () => {
+  // One that has not left this device yet is only here, so the question says that and no more.
+  const yes = await confirmSheet(unsent
+    ? { title: 'Remove this receipt before it is sent?', text: 'It has not been sent yet. Its picture is removed from this device.', yes: 'Remove it', danger: true }
+    : { title: 'Throw this receipt away?', text: 'Its picture and what was read from it are removed from your private repository. This cannot be undone.', yes: 'Throw away', danger: true });
+  if (!yes) return;
+  checking.delete(id);
+  // It may have gone while the question was open, so the answer comes from what was really done.
+  const was = await askAbout(id, 'discard');
+  ctx.toast(was === 'unsent' ? 'Removed. Nothing was sent.' : 'Thrown away.');
+  after();
+};
+
+/** What the reader made of a receipt, in a line: "Dec 30 · 12.004 gal · $41.76 · Costco". */
+function readLine(ctx, said) {
+  return [
+    D.isDate(said.date) ? day(said.date, ctx.today) : '',
+    typeof said.gallons === 'number' ? `${gal(said.gallons)} gal` : '',
+    Number.isInteger(said.paid) ? C.money(said.paid) : '',
+    tidyStation(said.station, F.stationNames(ctx.state)),
+  ].filter(Boolean).join(' · ');
+}
+
+/** The receipts that are on their way to the reader, with it, back from it, or that it could not read. */
+function receiptRows(ctx) {
+  const all = receiptsNow();
+  if (!all.length) return null;
+  return [
+    h('h2', { class: 'label first' }, all.length === 1 ? 'Your receipt' : 'Your receipts'),
+    h('section', { class: 'list' }, all.map((w) => {
+      if (w.state === 'read') {
+        return h('a', { class: 'row', href: '#/fuel/check/' + w.id },
+          h('div', { class: 'row-line' }, h('span', { class: 'row-name' }, 'Ready to check'), icon('next')),
+          h('div', { class: 'row-sub' }, readLine(ctx, w.reading) || 'Open it to see what was read.'));
+      }
+      const minutes = (Date.now() - Date.parse(w.at)) / 60000;
+      const ask = (what, done) => async () => { await askAbout(w.id, what); ctx.toast(done); ctx.redraw(); };
+      const discard = throwAway(ctx, w.id, () => ctx.redraw(), w.state === 'queued');
+      const again = button('Send it again', ask('again', 'Sent to be read again.'));
+      let line;
+      let sub;
+      let actions = [];
+      if (w.state === 'queued') {
+        line = 'Waiting to be sent';
+        sub = status.failed ? status.message : 'It goes as soon as this device syncs.';
+        actions = [button('Cancel', discard)];
+      } else if (w.state === 'failed') {
+        line = 'Could not be read';
+        sub = w.error;
+        actions = [again, button('Throw away', discard, 'btn danger')];
+      } else {
+        line = 'Being read…';
+        sub = minutes < 5 ? `Sent ${ago(Date.parse(w.at))}. It usually takes about a minute.`
+          : readerReady() ? `Sent ${ago(Date.parse(w.at))}. This is taking longer than usual.`
+            : 'The reader is not set up in your private repository yet.';
+        if (minutes >= 5) actions = [again, button('Throw away', discard, 'btn danger')];
+      }
+      return h('div', { class: 'row' },
+        h('div', { class: 'row-line' }, h('span', { class: 'row-name' }, line), w.miles == null ? null : h('span', { class: 'tag' + (w.state === 'failed' ? ' due' : '') }, `${n0(w.miles)} mi`)),
+        h('div', { class: 'row-sub' }, sub),
+        actions.length ? h('div', { class: 'actions' }, actions) : null);
+    })),
+  ];
+}
+
+/** A line for Home when a receipt is waiting for the owner, or on its way. */
+export function receiptNote() {
+  const all = receiptsNow();
+  const ready = all.filter((r) => r.state === 'read');
+  if (ready.length) {
+    return h('a', { class: 'more', href: ready.length === 1 ? '#/fuel/check/' + ready[0].id : '#/fuel' },
+      ready.length === 1 ? 'A gas receipt is ready to check' : `${ready.length} gas receipts are ready to check`, icon('next'));
+  }
+  if (all.some((r) => r.state === 'failed')) return h('a', { class: 'more', href: '#/fuel' }, 'A gas receipt could not be read', icon('next'));
+  if (all.length && all.every((r) => r.state === 'queued')) return h('a', { class: 'more', href: '#/fuel' }, 'A gas receipt is waiting to be sent', icon('next'));
+  if (all.length) return h('a', { class: 'more', href: '#/fuel' }, 'A gas receipt is being read…', icon('next'));
+  return null;
+}
+
+/** What the reader made of one receipt, beside its picture, to check and save as a fill-up. */
+export function receiptCheck(ctx, id) {
+  const r = receiptsNow().find((x) => x.id === id && x.state === 'read');
+  if (!r) return h('div', null, back('Fuel', '#/fuel'), h('div', { class: 'empty' }, h('b', null, 'Nothing to check here'), 'It may have been saved or thrown away already.'));
+  const said = r.reading;
+  if (!checking.has(id)) {
+    checking.set(id, {
+      date: D.isDate(said.date) && said.date <= ctx.today ? said.date : ctx.today,
+      miles: r.miles == null ? '' : String(r.miles),
+      gallons: typeof said.gallons === 'number' && said.gallons > 0 ? gal(said.gallons) : '',
+      paid: Number.isInteger(said.paid) && said.paid >= 0 ? (said.paid / 100).toFixed(2) : '',
+      station: tidyStation(said.station, F.stationNames(ctx.state)),
+      partial: false, missed: false, touched: true,
+    });
+  }
+  const d = checking.get(id);
+
+  const remarks = [];
+  if (said.dated !== 'receipt') remarks.push('No date could be read from the receipt, so the day it was sent is filled in. Change it to the day you filled up.');
+  if (r.miles == null) remarks.push('A receipt does not show the odometer. Type what it said when you filled up.');
+  for (const c of Array.isArray(said.checks) ? said.checks : []) if (typeof c === 'string') remarks.push(c);
+  const unsure = (Array.isArray(said.unsure) ? said.unsure : []).filter((u) => typeof u === 'string');
+  if (unsure.length) remarks.push('The reader was not sure about ' + unsure.join(', ') + '.');
+
+  const done = (saved, tank) => {
+    checking.delete(id);
+    ctx.toast(tank ? `Saved. ${mpg(tank.mpg)} mpg on that tank.` : 'Saved.');
+    ctx.go('#/fuel', { replace: true });
+  };
+  return h('div', null,
+    back('Fuel', '#/fuel'),
+    h('h1', null, 'Check the reading'),
+    pictureStrip(ctx, { id, pictures: picturesKept(id) }, 'Receipt'),
+    remarks.length
+      ? h('div', { class: 'panel soon' }, h('div', { class: 'kicker' }, 'Look at these first'), h('ul', { class: 'remarks' }, remarks.map((t) => h('li', null, t))))
+      : h('div', { class: 'panel' },
+        h('div', { class: 'kicker' }, said.agree === true ? 'The numbers fit each other' : 'Check it against the picture'),
+        h('p', { class: 'note' }, said.agree === true
+          ? 'The gallons times the price a gallon come to the amount on the receipt. Check them, and the date, against the picture.'
+          : 'Check the gallons, the amount and the date against the picture.')),
+    h('section', { class: 'panel' },
+      fillupForm(ctx, d, {
+        id,
+        done,
+        extra: button('Throw away', throwAway(ctx, id, () => ctx.go('#/fuel', { replace: true })), 'btn danger'),
+      })));
 }
 
 // ---------- on other screens ----------

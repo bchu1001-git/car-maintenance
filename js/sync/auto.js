@@ -6,7 +6,7 @@ import { today } from '../dates.js';
 import * as store from '../store.js';
 import { createClient, GitHubError } from './github.js';
 import { syncRecords } from './sync.js';
-import { NewerRecords } from './files.js';
+import { NewerRecords, isReceipt, keptPicture, MAX_PAGES } from './files.js';
 import { restoreVisit } from '../ops.js';
 import { mergeRecords } from './merge.js';
 
@@ -115,26 +115,50 @@ async function runSync() {
   return ok;
 }
 
-// ---------- invoices with the reader ----------
+// ---------- invoices and gas receipts with the reader ----------
 
 let pollUntil = 0;
 let pollTimer = null;
+
+/** Everything sent to the reader that is not a visit or a fill-up yet, oldest first. */
+function sentNow() {
+  const leaving = new Set(store.asked().filter((a) => a.what === 'discard').map((a) => a.id));
+  const again = new Set(store.asked().filter((a) => a.what === 'again').map((a) => a.id));
+  const kept = new Set((((store.get() || {}).fillups) || []).map((f) => f.id));
+  const out = store.queued().map((q) => ({ id: q.id, at: q.at, pages: q.pictures.length, shop: q.shop || '', miles: q.miles == null ? null : q.miles, state: 'queued', error: '', reading: null }));
+  for (const { request: r } of Object.values(store.syncBase().inbox || {})) {
+    // A receipt whose fill-up has just been saved here is done, even before the next sync says so.
+    if (leaving.has(r.id) || kept.has(r.id) || out.some((o) => o.id === r.id)) continue;
+    const failed = !!r.error && !again.has(r.id);
+    const read = !failed && isReceipt(r.id) && !!r.reading;
+    out.push({ id: r.id, at: r.asked || r.at, day: r.day || '', pages: r.pages, shop: r.shop || '', miles: r.miles == null ? null : r.miles, state: failed ? 'failed' : read ? 'read' : 'reading', error: failed ? r.error : '', reading: read ? r.reading : null });
+  }
+  return out.sort((a, b) => (a.at < b.at ? -1 : 1));
+}
 
 /**
  * The invoices that have been sent but are not visits yet, oldest first. Each is
  * { id, at, pages, shop, state, error }, where state is 'queued' (still on this device), 'reading'
  * or 'failed'.
  */
-export function invoicesNow() {
-  const leaving = new Set(store.asked().filter((a) => a.what === 'discard').map((a) => a.id));
-  const again = new Set(store.asked().filter((a) => a.what === 'again').map((a) => a.id));
-  const out = store.queued().map((q) => ({ id: q.id, at: q.at, pages: q.pictures.length, shop: q.shop || '', state: 'queued', error: '' }));
-  for (const { request: r } of Object.values(store.syncBase().inbox || {})) {
-    if (leaving.has(r.id) || out.some((o) => o.id === r.id)) continue;
-    const failed = !!r.error && !again.has(r.id);
-    out.push({ id: r.id, at: r.asked || r.at, pages: r.pages, shop: r.shop || '', state: failed ? 'failed' : 'reading', error: failed ? r.error : '' });
-  }
-  return out.sort((a, b) => (a.at < b.at ? -1 : 1));
+export const invoicesNow = () => sentNow().filter((s) => !isReceipt(s.id));
+
+/**
+ * The gas receipts that have been sent but are not fill-ups yet, oldest first. Each is
+ * { id, at, day, pages, miles, state, error, reading }. Besides an invoice's three states there is
+ * 'read': the reader's answer is in `reading` and waits for the owner to check it and save.
+ */
+export const receiptsNow = () => sentNow().filter((s) => isReceipt(s.id));
+
+/** Whether anything is with the reader, or on its way there, right now. */
+const beingRead = () => sentNow().some((s) => s.state === 'queued' || s.state === 'reading');
+
+/** How many pictures are kept with a visit or a fill-up, as of the last sync. */
+export function picturesKept(id) {
+  const all = store.syncBase().pictures || {};
+  let n = 0;
+  while (n < MAX_PAGES && all[keptPicture(id, n + 1)]) n += 1;
+  return n;
 }
 
 /** Whether the reader robot's file is in the repository, as of the last sync. */
@@ -173,28 +197,45 @@ export async function settleClash(path, { use = false } = {}) {
 
 function schedulePoll() {
   clearTimeout(pollTimer);
-  if (!store.syncConfig() || Date.now() > pollUntil || !invoicesNow().some((i) => i.state !== 'failed')) return;
+  if (!store.syncConfig() || Date.now() > pollUntil || !beingRead()) return;
   pollTimer = setTimeout(() => { if (document.visibilityState === 'visible') syncNow(); else schedulePoll(); }, POLL_EVERY);
 }
 
 /** Sends the cut pictures of one invoice to the reader. Resolves with the request's id. */
-export async function sendInvoice({ id, shop, pictures }) {
+export function sendInvoice({ id, shop, pictures }) {
   // `at` is the moment, which is tomorrow's date in some places on an evening; `day` is the date here.
-  await store.queueInvoice({ id, at: new Date().toISOString(), day: today(), shop, pictures });
-  pollUntil = Date.now() + POLL_FOR;
-  syncNow();
-  return id;
+  return send({ id, at: new Date().toISOString(), day: today(), shop, pictures });
 }
 
-/** 'again' asks the reader to try a failed one once more; 'discard' throws a request away. */
+/** Sends the cut pictures of one gas receipt to the reader, with the odometer if it was typed. */
+export function sendReceipt({ id, miles, pictures }) {
+  return send({ id, at: new Date().toISOString(), day: today(), ...(Number.isInteger(miles) ? { miles } : {}), pictures });
+}
+
+// Keeps the pictures on this device and tries to send them. Answers true once they have left it,
+// and false when they are still waiting here (no connection, or a slow one), so that the screen
+// never says "Sent" for something that has not gone.
+const SEND_WAIT = 8000;
+async function send(entry) {
+  await store.queueInvoice(entry);
+  pollUntil = Date.now() + POLL_FOR;
+  const went = syncNow().then(() => !store.queued().some((q) => q.id === entry.id), () => false);
+  return Promise.race([went, new Promise((done) => setTimeout(() => done(false), SEND_WAIT))]);
+}
+
+/**
+ * 'again' asks the reader to try a failed one once more; 'discard' throws a request away.
+ * Answers 'unsent' when the request had not left this device, so nothing had to be asked.
+ */
 export async function askAbout(id, what) {
   if (store.queued().some((q) => q.id === id)) {
     if (what === 'discard') await store.dropQueued([id]);
-    return;
+    return 'unsent';
   }
   await store.ask(id, what);
   if (what === 'again') pollUntil = Date.now() + POLL_FOR;
   syncNow();
+  return 'asked';
 }
 
 const shown = new Map();      // a picture's hash -> an address the page can show it from
@@ -251,7 +292,7 @@ export function startAutoSync() {
     if (document.visibilityState === 'hidden') {
       hiddenAt = Date.now();
       if (unsent) syncNow();
-    } else if (unsent || status.state === 'error' || (hiddenAt && Date.now() - hiddenAt > BACK_AFTER) || invoicesNow().some((i) => i.state === 'reading')) {
+    } else if (unsent || status.state === 'error' || (hiddenAt && Date.now() - hiddenAt > BACK_AFTER) || sentNow().some((i) => i.state === 'reading')) {
       syncNow();
     }
   });
@@ -265,7 +306,7 @@ export function startAutoSync() {
   if (store.syncConfig()) {
     set({ state: 'idle' });
     // An invoice sent in the last few minutes may be read any moment now.
-    if (invoicesNow().some((i) => i.state !== 'failed' && Date.now() - Date.parse(i.at) < 2 * POLL_FOR)) pollUntil = Date.now() + POLL_FOR;
+    if (sentNow().some((i) => (i.state === 'queued' || i.state === 'reading') && Date.now() - Date.parse(i.at) < 2 * POLL_FOR)) pollUntil = Date.now() + POLL_FOR;
     syncNow();
   }
 }

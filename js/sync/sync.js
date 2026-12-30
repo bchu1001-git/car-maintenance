@@ -6,7 +6,7 @@ import {
   CAR, READINGS, DELETED, FILLUPS, visitPath, visitIdOf,
   serializeVisit, serializeCar, serializeReadings, serializeDeleted, serializeFillups,
   readVisit, readCar, readReadings, readDeleted, readFillups,
-  requestPath, requestIdOf, sentPicture, pictureOwner, serializeRequest, readRequest,
+  requestPath, requestIdOf, sentPicture, sentOwner, pictureOwner, isReceipt, serializeRequest, readRequest,
   LAYOUT_FILE, checkLayout, clashPath, clashIdOf,
 } from './files.js';
 import { mergeRecords, isBlankCar } from './merge.js';
@@ -33,7 +33,8 @@ function describe(device, changed, removed, other) {
  * local:  the records as this device has them now ({ car, itemNotes, visits, readings, fillups, deleted })
  * base:   what the last successful sync returned as `base`, or {}
  * outbox: invoices waiting to go to the reader, each { id, at, day, shop, pictures: [base64 of a cut picture] },
- *         where `day` is the date on the device when it was sent
+ *         where `day` is the date on the device when it was sent. A gas receipt waits there too:
+ *         its id starts with f, and it may carry `miles`, the odometer typed as it was sent
  * asks:   what the owner asked about a request already sent, each { id, what: 'discard' | 'again' }
  *
  * Returns { state, changed, base, sent, received, unreadable, sentRequests, doneAsks }:
@@ -168,10 +169,14 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
       clashes[clashPath(lost)] = { sha: await gitBlobSha(content), visit: lost };
     }
 
-    // ---- invoices on their way to the reader, and the pictures kept with visits ----
+    // ---- invoices and gas receipts on their way to the reader, and the pictures kept with visits and fill-ups ----
+    // A visit's id starts with v and a fill-up's with f, so one set holds both without a mix-up.
     const del = (path) => entries.push({ path, mode: '100644', type: 'blob', sha: null });
-    const here = new Set(state.visits.map((v) => v.id));
-    const gone = new Set((state.deleted || []).filter((d) => d.kind === 'visit' && !here.has(d.id)).map((d) => d.id));
+    const here = new Set([...state.visits.map((v) => v.id), ...state.fillups.map((f) => f.id)]);
+    const gone = new Set((state.deleted || []).filter((d) => (d.kind === 'visit' || d.kind === 'fillup') && !here.has(d.id)).map((d) => d.id));
+    // A receipt's reading waits in its request. Once its fill-up is saved, the request has done its work.
+    const saved = (id) => isReceipt(id) && here.has(id);
+    const say = (text) => { if (!other.includes(text)) other.push(text); };
     const inbox = {};
     const dropped = new Set();
     const sentRequests = [];
@@ -196,7 +201,7 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
       if (!theirFiles.has(path)) continue;                       // read, or gone, in the meantime
       if (ask.what === 'discard') {
         dropped.add(ask.id);
-        if (!other.includes('invoice discarded')) other.push('invoice discarded');
+        say(isReceipt(ask.id) ? 'receipt discarded' : 'invoice discarded');
       } else if (ask.what === 'again') {
         // Changing the request is what starts the reader again, whether it failed or never ran.
         const request = readRequest(await client.blob(theirFiles.get(path)), ask.id);
@@ -205,7 +210,7 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
           const again = { ...rest, asked: now };
           put(path, serializeRequest(again));
           inbox[path] = { sha: await gitBlobSha(serializeRequest(again)), request: again };
-          other.push('invoice sent to be read again');
+          other.push(isReceipt(ask.id) ? 'receipt sent to be read again' : 'invoice sent to be read again');
         }
       }
     }
@@ -219,28 +224,31 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
         entries.push({ path: sentPicture(queued.id, n), mode: '100644', type: 'blob', sha: uploaded.get(mark) });
       }
       // The pictures and the request go up in one change, so the reader never sees half of one.
-      const request = { v: 1, id: queued.id, at: queued.at, day: queued.day, by: device || 'A device', pages: queued.pictures.length, shop: queued.shop || '' };
+      const request = isReceipt(queued.id)
+        ? { v: 1, id: queued.id, at: queued.at, day: queued.day, by: device || 'A device', pages: queued.pictures.length, ...(Number.isInteger(queued.miles) ? { miles: queued.miles } : {}) }
+        : { v: 1, id: queued.id, at: queued.at, day: queued.day, by: device || 'A device', pages: queued.pictures.length, shop: queued.shop || '' };
       put(path, serializeRequest(request));
       inbox[path] = { sha: await gitBlobSha(serializeRequest(request)), request };
-      if (!other.includes('invoice sent to be read')) other.push('invoice sent to be read');
+      say(isReceipt(queued.id) ? 'receipt sent to be read' : 'invoice sent to be read');
     }
     const pictures = {};
     for (const [path, sha] of theirFiles) {
       const id = requestIdOf(path);
       if (id) {
-        if (dropped.has(id) || gone.has(id)) { del(path); continue; }
+        if (dropped.has(id) || gone.has(id) || saved(id)) { del(path); delete inbox[path]; continue; }
         if (inbox[path]) continue;
         const known = (base.inbox || {})[path];
         const request = known && known.sha === sha ? known.request : readRequest(await client.blob(sha), id);
         if (request) inbox[path] = { sha, request };
         continue;
       }
-      const sent = /^inbox\/(v[a-z0-9]{6,24})\//.exec(path);
-      if (sent && (dropped.has(sent[1]) || gone.has(sent[1]))) { del(path); continue; }
+      const sent = sentOwner(path);
+      if (sent && (dropped.has(sent) || gone.has(sent))) { del(path); continue; }
       const owner = pictureOwner(path);
       if (!owner) continue;
-      // A picture lives and dies with its visit.
-      if (gone.has(owner)) del(path); else pictures[path] = sha;
+      // A picture lives and dies with its visit or its fill-up. A receipt's pictures are kept as
+      // soon as it is read, so throwing its reading away takes them too.
+      if (gone.has(owner) || (isReceipt(owner) && dropped.has(owner))) del(path); else pictures[path] = sha;
     }
 
     // The versions set aside earlier, by this device or another. Fetched again only when new.

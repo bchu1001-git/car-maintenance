@@ -270,6 +270,24 @@ filled in by hand is within a day of the reading and is for the same item or the
 never replaces a filled-in visit without being told to, because what you typed into it would be
 lost.
 
+**A gas receipt is read the same way, into a fill-up.** Nothing more needs setting up: it uses
+the reader from this step.
+
+1. Open **Fuel** and press **Or read it from a picture of the receipt**, under **Save fill-up**.
+2. Press **Take or choose a picture** and take a picture of the receipt, or choose one.
+3. Cut out what is personal, as for an invoice: the card line, a member number, a name. A receipt
+   always starts with nothing cut.
+4. Press **Look it over**. A receipt does not show the odometer, so type it in the **Odometer** box
+   if you are at the car. It can be left empty and typed later. Press **Send to be read**.
+5. About a minute later **Fuel** and **Home** show **Ready to check**. Open it, compare the date,
+   the gallons, the total and the station with the picture, type the odometer if it is not there,
+   and press **Save fill-up**. Until you do, it counts for nothing. **Throw away** removes the
+   picture and the reading.
+
+The picture is kept with the fill-up (open the fill-up from the list to see it) and is removed
+when the fill-up is removed. With no connection the picture waits on the device, under
+**Waiting to be sent**, and goes by itself when the connection is back.
+
 **What the app tidies in a reading.** The rows for one item become one job, a discount goes into the
 job it was taken off, and a fee or tax that was read twice (as a row and again as a total) is counted
 once. Each time it does that last one, it says so under **Look at these first**, because the total is

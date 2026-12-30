@@ -1,4 +1,4 @@
-// Asks Google's Gemini service to read the cut pictures of one invoice.
+// Asks Google's Gemini service to read the cut pictures of one invoice, or of one gas receipt.
 //
 // What is sent: the cut pictures and the instruction below. Nothing else: no name, no account, no
 // records. The key travels in a header and is never logged or written anywhere.
@@ -45,16 +45,51 @@ export const SCHEMA = {
   required: ['jobs', 'notes', 'totals', 'date', 'odometer', 'unsure'],
 };
 
-/** The body of the one request. `pictures` are [{ data: bytes, type }]. */
-export function request(pictures, model = MODEL) {
+// ---------- a receipt from a gas station ----------
+
+export const FUEL_INSTRUCTION = [
+  'You are reading a picture of a receipt from a gas station, to record one purchase of fuel for a car. Parts of the receipt may have been cut out before it reached you: a plain grey line across the picture marks where a part was cut out and the rest was joined together, and some spots are covered with black bars. Do not guess at what was cut out or covered. When there is more than one picture, they are parts of the one receipt, in order.',
+  '',
+  'Copy what is printed. Do not invent a number and do not work one out from the others. Amounts are in dollars, as numbers. Read every digit from the picture itself, and take each number from the row that carries its label.',
+  '',
+  '- gallons: how much fuel was bought, as printed, usually to three decimals, beside a label such as "GALLONS", "GAL" or "VOLUME". Null if the receipt does not print it.',
+  '- price_per_gallon: the price of one gallon as printed, usually to three decimals, beside a label such as "PRICE/GAL", "PRICE PER GALLON", "PPG" or "$/GAL". Null if the receipt does not print it.',
+  '- fuel_total: what was charged for the fuel alone, beside a label such as "FUEL SALE", "FUEL TOTAL" or on the row of the fuel itself. Null if the receipt prints no amount for the fuel alone.',
+  '- total: the total charged on the receipt. Null if the receipt does not print one.',
+  '- other_items: true if the receipt also charges for something that is not fuel, such as a car wash or goods from the shop. Otherwise false.',
+  '- station: the name of the business as printed, such as "Costco" or "Shell", in a few words. Not its address, its phone number or its store number. Empty if no name shows.',
+  '- date: the date of the sale as YYYY-MM-DD, only if the picture shows one. Otherwise empty.',
+  '- unsure: the names of the fields above in which a digit or a word was hard to read, or could be read in two ways. Empty list if everything was clear.',
+  '- Never copy a person\'s name, a card number or any part of one, a membership or loyalty number, an approval or transaction number, a phone number, an email address or a street address into your answer, even if one is visible.',
+].join('\n');
+
+const FUEL_FIELDS = ['gallons', 'price_per_gallon', 'fuel_total', 'total', 'station', 'date'];
+export const FUEL_SCHEMA = {
+  type: 'object',
+  properties: {
+    gallons: num, price_per_gallon: num, fuel_total: num, total: num,
+    other_items: { type: 'boolean' },
+    station: text, date: text,
+    unsure: { type: 'array', items: { type: 'string', enum: FUEL_FIELDS } },
+  },
+  required: ['gallons', 'price_per_gallon', 'fuel_total', 'total', 'other_items', 'station', 'date', 'unsure'],
+};
+
+/**
+ * The body of the one request. `pictures` are [{ data: bytes, type }]. `kind` is 'fuel' for a gas
+ * receipt; anything else is an invoice.
+ */
+export function request(pictures, model = MODEL, kind = 'invoice') {
+  const fuel = kind === 'fuel';
+  const what = fuel ? 'receipt' : 'invoice';
   return {
     model,
-    system_instruction: INSTRUCTION,
+    system_instruction: fuel ? FUEL_INSTRUCTION : INSTRUCTION,
     input: [
-      { type: 'text', text: pictures.length === 1 ? 'Here is the picture.' : 'Here are the ' + pictures.length + ' pictures of the one invoice, in page order.' },
+      { type: 'text', text: pictures.length === 1 ? 'Here is the picture.' : 'Here are the ' + pictures.length + ' pictures of the one ' + what + ', in ' + (fuel ? '' : 'page ') + 'order.' },
       ...pictures.map((p) => ({ type: 'image', data: Buffer.from(p.data).toString('base64'), mime_type: p.type || 'image/jpeg' })),
     ],
-    response_format: { type: 'text', mime_type: 'application/json', schema: SCHEMA },
+    response_format: { type: 'text', mime_type: 'application/json', schema: fuel ? FUEL_SCHEMA : SCHEMA },
     store: false,
   };
 }
@@ -92,9 +127,9 @@ function refusal(status) {
  * Reads the pictures. `send` and `wait` can be swapped for tests. One second try, after a pause,
  * when the service is busy or stumbles; nothing else is tried twice.
  */
-export async function read({ pictures, key, model = MODEL, send = fetch, wait = 15000 }) {
+export async function read({ pictures, key, kind = 'invoice', model = MODEL, send = fetch, wait = 15000 }) {
   if (!key) throw new ReadError('The reader has no key. Add the secret named GEMINI_API_KEY to the private repository.');
-  const body = JSON.stringify(request(pictures, model));
+  const body = JSON.stringify(request(pictures, model, kind));
   for (let attempt = 1; ; attempt += 1) {
     let response;
     try {

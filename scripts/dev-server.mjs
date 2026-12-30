@@ -42,7 +42,7 @@ import path from 'node:path';
 import { fakeGitHub } from '../tests/fake-github.js';
 import { LAYOUT_FILE } from '../js/sync/files.js';
 import { robotRuns } from '../tests/robot-run.js';
-import { reading } from '../tests/reading.js';
+import { reading, fuelReading } from '../tests/reading.js';
 import { READER_FILE, workflowText } from '../js/reader-setup.js';
 import { read as readWithAI, ReadError } from '../robots/reader.mjs';
 import { inFolder } from '../tests/robot-run.js';
@@ -66,11 +66,11 @@ let robotTimer = null;
 let robotBusy = false;
 if (process.env.CAR_READER !== 'off') hub.write(READER_FILE, workflowText(), 'Add the reader');
 
-async function standIn() {
+async function standIn({ kind } = {}) {
   if (failNext) { failNext = false; throw new ReadError('The AI service is at its limit for now. Try again in a while.'); }
-  return reading();
+  return kind === 'fuel' ? fuelReading() : reading();
 }
-const realReader = ({ pictures }) => readWithAI({ pictures, key: process.env.GEMINI_API_KEY });
+const realReader = ({ pictures, kind }) => readWithAI({ pictures, kind, key: process.env.GEMINI_API_KEY });
 
 async function runRobot() {
   if (robotBusy || !hub.files().has(READER_FILE)) return null;
@@ -83,12 +83,12 @@ async function afterAChange() {
   if (DUMP) {
     await mkdir(DUMP, { recursive: true });
     for (const name of files.keys()) {
-      const m = /^inbox\/(v[a-z0-9]+)\/(\d+)\.jpg$/.exec(name);
+      const m = /^inbox\/([vf][a-z0-9]+)\/(\d+)\.jpg$/.exec(name);
       if (m) await writeFile(path.join(DUMP, `${m[1]}-${m[2]}.jpg`), hub.bytes(name));
     }
   }
   if (REAL) return;
-  const waiting = [...files].some(([name, text]) => /^inbox\/v[a-z0-9]+\.json$/.test(name) && !/"error"/.test(String(text)));
+  const waiting = [...files].some(([name, text]) => /^inbox\/[vf][a-z0-9]+\.json$/.test(name) && !/"error"|"reading"/.test(String(text)));
   if (!waiting) return;
   clearTimeout(robotTimer);
   robotTimer = setTimeout(() => runRobot().catch((err) => console.log('The pretend reader stopped:', err.message)), 3000);

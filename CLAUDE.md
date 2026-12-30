@@ -23,7 +23,8 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   with the made-up answer in `tests/reading.js`, so nothing leaves this computer. `curl -X POST
   http://localhost:5180/local/reader/fail` makes the next reading fail; `/off` and `/on` remove and
   restore the reader's file; `/run` runs the robot now. Use a made-up invoice, never a real one, for
-  anything that is screenshotted or kept.
+  anything that is screenshotted or kept. A gas receipt sent from the Fuel tab is played the same
+  way, with the made-up fuel answer in the same file.
 - Try the daily check without GitHub: the dev server plays that too, with a made-up ToDo file and
   made-up issues. `curl -X POST http://localhost:5180/local/check/on` puts the check's file in the
   pretend repository, `/local/check/run?day=YYYY-MM-DD` runs the real robot (`robots/daily-check.mjs`)
@@ -36,8 +37,9 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
 - Try two versions of a visit: connect two pretend devices (`127.0.0.1` and `[::1]`), change the same
   visit on both while one of them cannot reach `/fake-github`, then let it sync.
 - Try the real reader on pictures that are already cut: `GEMINI_API_KEY=... node
-  robots/read-invoice.mjs --try page1.jpg page2.jpg` prints the reading and the visit it makes. This
-  sends the pictures to Google. The owner is told each time it is done.
+  robots/read-invoice.mjs --try page1.jpg page2.jpg` prints the reading and the visit it makes;
+  `--try-fuel receipt.jpg` does the same for a gas receipt. This sends the pictures to Google. The
+  owner is told each time it is done.
 - Try offline use: add `?sw` to the address (the offline worker is otherwise only switched on over
   https). Run `scripts/publish.sh --local` first so `sw.js` lists the current files. Afterwards,
   unregister the worker and delete the `car-app-dev` cache, or it keeps serving old files.
@@ -52,6 +54,8 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
 - `js/fuel.js`: fuel. Miles per gallon one tank at a time, the sums the Fuel tab shows, price by
   station, the points and the scale of the chart, the questions asked before a fill-up is saved,
   the fuel spreadsheet file, and the car's usual tank size and rating (`USUAL`). Pure.
+- `js/receipt.js`: the reader's answer about a gas receipt into the numbers of a fill-up to check
+  (`fillupFromReading`), and a printed station name into the owner's own spelling (`tidyStation`). Pure.
 - `js/ops.js`: every change to the records, as a pure function (records in, new records out).
 - `js/dates.js`: dates as `YYYY-MM-DD` text. Only `today()` reads the clock.
 - `js/store.js`: the records on this device (IndexedDB), the sync settings, the invoices waiting to
@@ -68,8 +72,9 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   `js/todo-feed.js`: adding to-dos to the ToDo app's shared file (`state.json`). Pure.
   `js/check-setup.js`: the text of the file that starts the check, and the pages the owner is sent
   to. Pure.
-- `robots/`: what GitHub runs inside the private repository. `reader.mjs` asks the AI service;
-  `read-invoice.mjs` works through `inbox/`. `daily-check.mjs` writes the Car to-dos, opens the
+- `robots/`: what GitHub runs inside the private repository. `reader.mjs` asks the AI service
+  (one instruction and answer sheet for an invoice, another for a gas receipt);
+  `read-invoice.mjs` works through `inbox/`, invoices and receipts alike. `daily-check.mjs` writes the Car to-dos, opens the
   odometer email and reads a reply. They import the rules from `js/` as they are.
 - `vendor/pdfjs/`: Mozilla's pdf.js 6.5.438 (the legacy build, two files and its license), which opens
   PDFs. It is fetched only when a PDF is first chosen and is not kept for offline use.
@@ -86,18 +91,21 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
 - `js/ui/`: one file per screen, plus `sheets.js` (the pop-up sheets), `rule.js` (the sheet that changes
   when an item is due), `sync.js` (the Sync panel in Settings) and `parts.js` (shared pieces).
   `invoice.js` holds everything for reading an invoice: the two ways to add a visit, choose, cut,
-  look over, send, the kept pictures, checking a reading, and the reader's setup steps.
+  look over, send, the kept pictures, checking a reading, and the reader's setup steps. Its
+  choose, cut, look over and send steps take a `way` (the texts, what is asked before sending and
+  what sending does), so the Fuel tab uses the same steps for a gas receipt.
   `alerts.js` is the screen "To-dos and the email": the check's setup steps and what it last did.
   `copy.js` is "Load a saved copy". `versions.js` is "Two versions of a visit", and the line on
   Home that leads to it.
   `fuel.js` is the Fuel tab (the form, the numbers, the chart, the list), the screen that changes
-  one fill-up, the miles per gallon chip on Home and the fuel block on Costs.
+  one fill-up, the miles per gallon chip on Home and the fuel block on Costs. It also holds the
+  gas receipt: its `way`, the rows "Your receipt" on the tab, Home's line, and "Check the reading".
 - `docs/setup.md`: putting the app online, click by click. `docs/upkeep.md`: looking after it
   afterwards (the keys, another Mac, a new phone, what to do when something outside changes).
 
 ## Rules to keep
 
-- `model.js`, `costs.js`, `fuel.js`, `ops.js`, `items.js`, `dates.js`, `copy.js`, `alerts.js`,
+- `model.js`, `costs.js`, `fuel.js`, `receipt.js`, `ops.js`, `items.js`, `dates.js`, `copy.js`, `alerts.js`,
   `todo-feed.js`, `check-setup.js` and everything in `js/sync/` except `auto.js`
   must not touch the page, the clock or the device. The tests and the robots that come later use them
   as they are.
@@ -175,6 +183,30 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   `inbox/<id>/<n>.jpg` (sent in one commit), then the visit `visits/<id>.json` and its kept pictures
   `pictures/<id>/<n>.jpg`. The request file doubles as the record of a failure (`error`, `tries`).
   Pictures are removed with their visit. Nothing else under `inbox/` or `pictures/` is touched.
+- A gas receipt is asked for under the id its fill-up will get: `inbox/f<id>.json` with its cut
+  picture `inbox/f<id>/<n>.jpg`. What a request is comes from that first letter alone (`isReceipt`
+  in `files.js`); there is no `kind` in the file. A version from before receipts only knows ids
+  that start with `v`, so it leaves these files alone. The request may carry `miles`, the odometer
+  typed when the picture was sent, because a receipt does not print one.
+- The robot never makes a fill-up. It writes what it read into the request itself (`read`, and
+  `reading` with `date`, `dated`, `gallons`, `paid`, `station`, `agree`, `checks`, `unsure`) and
+  moves the picture to `pictures/f<id>/`. Every device sees that through sync (`base.inbox`) and
+  offers it to check; saving it is an ordinary `saveFillup` under the request's id. Until then it
+  counts for nothing, and it is in no saved copy. Nothing is added to the shape of a fill-up:
+  whether one has a picture is read from the pictures that exist (`picturesKept` in `auto.js`).
+- Sync tidies a receipt by what is true, not by a message: a request whose id is now a fill-up is
+  removed and its picture kept; one that was thrown away loses its request and its picture; a
+  fill-up that was removed takes its picture with it. The robot does the same if it runs first.
+- `fillupFromReading` in `js/receipt.js` never corrects a number. It takes the fuel sale over the
+  receipt's total, works a missing one out from the other two, and says each such thing in
+  `checks`. `agree` is true only when gallons, price and amount were all printed and fit to the
+  cent or two. A date after the day the picture was sent, or more than a year before it, is not
+  believed. The station goes through `redact`, loses its store number, and is shown in the
+  owner's own spelling when he has used that station before (`tidyStation`).
+- Cuts are remembered for an invoice's shop only. A gas receipt always starts with nothing cut: a
+  cover left from another station's receipt could hide the numbers that are wanted.
+- A picture is "Sent" only once it has left the device (`send` in `auto.js` waits a few seconds to
+  find out). Otherwise the screen says it is kept here and will go when there is a connection.
 - A cut is `{ top, bottom, gaps: [{ from, to }], bars }`, all as shares of the page. Everything above
   `top`, below `bottom` and inside each gap is removed, the kept parts are joined with a grey line
   between them, and each bar is painted black. `keptParts` in `js/pages.js` is the one place that
@@ -251,8 +283,8 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
 
 ## Not built yet
 
-Everything in the first plan is built, and so is the Fuel tab. Asked for next: reading a photo of a
-gas receipt into a fill-up. Dropped by the owner: a to-do when miles per gallon falls (he reads
+Everything in the first plan is built, and so are the Fuel tab and reading a photo of a gas
+receipt into a fill-up. Dropped by the owner: a to-do when miles per gallon falls (he reads
 the chart instead). Talked about and left for later: warranties, tread depth,
 a second person, a second car (the records hold one car; a second would get its own repository or
 its own folder beside today's files, decided when there is one).
@@ -315,3 +347,13 @@ its own folder beside today's files, decided when there is one).
 - A fill-up cannot be saved with an odometer at or below the fill-up before it, or at or above the
   one after it. A wrong one is fixed by opening it from the list.
 - "An average month" is shown once there are six weeks of fill-ups.
+- Reading a gas receipt was tested in Chromium against the pretend GitHub, with a made-up receipt
+  drawn for the purpose, and that same picture was read once by the real AI service
+  (2026-12-30: every number, the date and the station came back right, and none of the made-up
+  name or card numbers on it). A real receipt, a photo from an iPhone, and a run by the GitHub
+  Action have not been tried.
+- A receipt does not print the odometer, so that number is always typed: before sending, or on
+  the check screen. A receipt with other things on it (a car wash, the shop) is filled in with
+  the fuel only, and says so.
+- If one device throws a reading away while another has its check screen open, that screen stays
+  as it is; saving there still makes the fill-up, without its picture.

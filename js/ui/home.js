@@ -9,7 +9,7 @@ import { itemRow, n0, back } from './parts.js';
 import { syncNote } from './sync.js';
 import { invoiceNote } from './invoice.js';
 import { versionsNote } from './versions.js';
-import { fuelChip } from './fuel.js';
+import { fuelChip, receiptNote } from './fuel.js';
 
 export function home(ctx) {
   const { state, today } = ctx;
@@ -32,13 +32,13 @@ export function home(ctx) {
 
   // A device with nothing on it: say how to start, and how to get records that exist already.
   if (!state.visits.length) {
-    return h('div', null, header, syncNote(), invoiceNote(ctx), versionsNote(),
+    return h('div', null, header, syncNote(), invoiceNote(ctx), receiptNote(), versionsNote(),
       h('div', { class: 'empty' }, h('b', null, 'Nothing logged yet'), 'Add your first visit with the + button, and the app will start counting from it.'),
       syncConfig() ? null : h('a', { class: 'more', href: '#/settings' }, 'Get records you already have', icon('next')));
   }
   const body = view === 'next' ? nextVisits(ctx, odo) : everything(ctx);
 
-  return h('div', null, header, syncNote(), invoiceNote(ctx), versionsNote(), seg, body);
+  return h('div', null, header, syncNote(), invoiceNote(ctx), receiptNote(), versionsNote(), seg, body);
 }
 
 function nextVisits(ctx, odo) {

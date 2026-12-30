@@ -12,6 +12,11 @@
 //   inbox/<id>/<n>.jpg  the cut pictures, until they are read
 //   pictures/<id>/<n>.jpg   the same pictures, kept with the visit once it has been read
 //
+// A gas receipt goes the same way, under the id its fill-up will get (it starts with f). There is
+// no file for a fill-up nobody has checked: the reading waits in the request itself, as `reading`,
+// with `miles` when the odometer was typed as the picture was sent. Saving the fill-up is what
+// takes the request away; its pictures stay under pictures/<id>/ for as long as the fill-up does.
+//
 // And one file that belongs to the daily check (robots/daily-check.mjs), which alone writes it. The
 // app reads it to show how the check is going (js/alerts.js knows its shape):
 //   alerts.json         { v, checked, todos, asked, failing }
@@ -40,7 +45,8 @@ export const visitIdOf = (path) => {
 };
 
 const VISIT = ['id', 'date', 'approx', 'miles', 'milesApprox', 'shop', 'owned', 'jobs', 'fees', 'tax', 'costPending', 'note', 'pictures', 'review', 'reading', 'source', 'updated'];
-const REQUEST = ['v', 'id', 'at', 'day', 'by', 'pages', 'shop', 'asked', 'error', 'failed', 'tries'];
+const REQUEST = ['v', 'id', 'at', 'day', 'by', 'pages', 'shop', 'miles', 'asked', 'error', 'failed', 'tries', 'read', 'reading'];
+const FUEL_READING = ['date', 'dated', 'gallons', 'paid', 'station', 'agree', 'checks', 'unsure'];
 const JOB = ['item', 'only', 'note', 'amount', 'lines'];
 const LINE = ['kind', 'part', 'text', 'qty', 'each', 'amount'];
 const CAR_KEYS = ['name', 'model', 'inService', 'inServiceMiles', 'bought', 'rules', 'updated'];
@@ -79,28 +85,40 @@ export const clashIdOf = (path) => {
 };
 export const requestPath = (id) => 'inbox/' + id + '.json';
 export const requestIdOf = (path) => {
-  const m = /^inbox\/(v[a-z0-9]{6,24})\.json$/.exec(path);
+  const m = /^inbox\/([vf][a-z0-9]{6,24})\.json$/.exec(path);
+  return m ? m[1] : null;
+};
+/**
+ * A request is for a gas receipt when its id is a fill-up's (it starts with f), and for an invoice
+ * when it is a visit's (v). The id is the one the fill-up or the visit gets.
+ */
+export const isReceipt = (id) => typeof id === 'string' && id[0] === 'f';
+/** The request a file sent with it belongs to, or null for any other path. */
+export const sentOwner = (path) => {
+  const m = /^inbox\/([vf][a-z0-9]{6,24})\//.exec(path);
   return m ? m[1] : null;
 };
 export const sentPicture = (id, n) => 'inbox/' + id + '/' + n + '.jpg';
 export const keptPicture = (id, n) => 'pictures/' + id + '/' + n + '.jpg';
-/** The visit a kept picture belongs to, or null for any other path. */
+/** The visit or the fill-up a kept picture belongs to, or null for any other path. */
 export const pictureOwner = (path) => {
-  const m = /^pictures\/(v[a-z0-9]{6,24})\/\d{1,2}\.jpg$/.exec(path);
+  const m = /^pictures\/([vf][a-z0-9]{6,24})\/\d{1,2}\.jpg$/.exec(path);
   return m ? m[1] : null;
 };
 /** How many pictures one request may carry. */
 export const MAX_PAGES = 8;
 
 export function serializeRequest(request) {
-  return text(ordered(request, REQUEST));
+  return text(ordered(request, REQUEST, { reading: (r) => (isObject(r) ? ordered(r, FUEL_READING) : r) }));
 }
 
 export function readRequest(source, id) {
   const r = json(source);
   if (!isObject(r) || r.id !== id || typeof r.at !== 'string') return null;
   if (!(whole(r.pages) && r.pages >= 1 && r.pages <= MAX_PAGES)) return null;
-  for (const key of ['by', 'shop', 'error', 'failed', 'asked', 'day']) if (r[key] != null && typeof r[key] !== 'string') return null;
+  for (const key of ['by', 'shop', 'error', 'failed', 'asked', 'day', 'read']) if (r[key] != null && typeof r[key] !== 'string') return null;
+  if (r.miles != null && !(whole(r.miles) && r.miles >= 0)) return null;
+  if (r.reading != null && !isObject(r.reading)) return null;
   return r;
 }
 

@@ -17,8 +17,8 @@ import { add, invoice, check, readerSetup } from './ui/invoice.js';
 import { checkSetup } from './ui/alerts.js';
 import { loadACopy } from './ui/copy.js';
 import { versions } from './ui/versions.js';
-import { fuel, fillupEdit, fuelDirty, startFillup } from './ui/fuel.js';
-import { startAutoSync, onStatus, status, settled, invoicesNow, readerReady, checkReady, checkNotes, clashesNow } from './sync/auto.js';
+import { fuel, fillupEdit, fuelDirty, startFillup, receipt, receiptCheck } from './ui/fuel.js';
+import { startAutoSync, onStatus, status, settled, invoicesNow, receiptsNow, readerReady, checkReady, checkNotes, clashesNow } from './sync/auto.js';
 
 // On this Mac the app is served by scripts/dev-server.mjs, which can hand it the records kept in a folder.
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -34,6 +34,8 @@ const ROUTES = [
   [/^\/costs$/, costs, 'costs'],
   [/^\/costs\/(\d{4})$/, costYear, 'costs'],
   [/^\/fuel$/, fuel, 'fuel'],
+  [/^\/fuel\/receipt$/, receipt, 'fuel', true],
+  [/^\/fuel\/check\/(f[a-z0-9]+)$/, receiptCheck, 'fuel', true],
   [/^\/fuel\/(f[a-z0-9]+)$/, fillupEdit, 'fuel', true],
   [/^\/add$/, add, 'add'],
   [/^\/add\/hand$/, edit, 'add', true],
@@ -197,7 +199,7 @@ async function start() {
 
   // Home says so when a sync has failed, and stops saying so when one works. The screens that show
   // invoices on their way are redrawn when one of them moves on.
-  const invoices = () => JSON.stringify([invoicesNow().map((i) => [i.id, i.state]), readerReady(), clashesNow().map((c) => c.path)]);
+  const invoices = () => JSON.stringify([invoicesNow().map((i) => [i.id, i.state]), receiptsNow().map((i) => [i.id, i.state]), readerReady(), clashesNow().map((c) => c.path)]);
   // The screen about the daily check is redrawn when a sync learns something new about it, unless
   // something is being typed there.
   const check = () => JSON.stringify([checkReady(), checkNotes()]);
@@ -208,7 +210,7 @@ async function start() {
     const now = status.failed;
     const moved = invoices();
     const learned = check();
-    if ((now !== failing && route().path === '/') || (moved !== sent && !route().form) || (learned !== checked && route().path === '/alerts' && !typing())) { if (!anyOpen()) draw(); }
+    if ((now !== failing && route().path === '/') || (moved !== sent && !route().form && !(route().path === '/fuel' && typing())) || (learned !== checked && route().path === '/alerts' && !typing())) { if (!anyOpen()) draw(); }
     failing = now;
     sent = moved;
     checked = learned;

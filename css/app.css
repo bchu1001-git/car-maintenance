@@ -338,3 +338,5 @@ dialog.sheet.viewer { width: min(100%, 920px); }
 .chart svg:focus { outline: none; }
 .chart svg:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .facts .sum span:last-child { white-space: nowrap; text-align: right; }
+.label.first { margin-top: 12px; }
+.panel .btn.quiet.under { background: none; }
