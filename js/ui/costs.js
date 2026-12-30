@@ -3,7 +3,7 @@
 import { h, icon } from './h.js';
 import * as C from '../costs.js';
 import * as D from '../dates.js';
-import { bar, back, n0, visitRow, newestFirst, saveFile } from './parts.js';
+import { bar, back, n0, visitRow, newestFirst, saveFile, savedText } from './parts.js';
 
 let allItems = false;
 
@@ -38,7 +38,7 @@ export function costs(ctx) {
     h('p', { class: 'foot' }, 'Fees and tax are kept as lines of their own, as they are printed. Costs from before you owned the car are left out.'),
 
     h('div', { class: 'actions' },
-      h('button', { class: 'btn', type: 'button', onclick: () => { saveFile(`car-log-${today}.csv`, C.toCsv(state), 'text/csv;charset=utf-8'); ctx.toast('Saved as a spreadsheet file.'); } }, 'Save as a spreadsheet')));
+      h('button', { class: 'btn', type: 'button', onclick: async () => { const said = savedText(await saveFile(`car-log-${today}.csv`, C.toCsv(state), 'text/csv;charset=utf-8')); if (said) ctx.toast(said); } }, 'Save as a spreadsheet')));
 }
 
 /** One year's visits. */

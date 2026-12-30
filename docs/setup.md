@@ -450,7 +450,8 @@ written.
 - **To publish a change later**, run `scripts/publish.sh "What changed"` in `~/Documents/Car/app`.
 - **The key lives only on the device.** It is never in a saved copy, never in the repository and
   never in the code.
-- **A copy of your records:** Settings, **Save a copy of everything** saves one file. Settings,
+- **A copy of your records:** Settings, **Save a copy of everything** saves one file. On an iPhone
+  a sheet opens: choose **Save to Files** and a folder you will find again. Settings,
   **Load a saved copy** shows what that file holds that your records do not, and brings it back.
   It never removes a visit.
 - **Looking after it** over the years (the keys, a new phone, what to do when something outside
@@ -468,6 +469,7 @@ written.
 | **These records were saved by a newer version of the app.** | This device is running an older version. Close the app and open it again; it fetches the update. Nothing was changed. |
 | **A visit was changed on two devices** on Home | Two devices changed one visit before either had synced. Open it, look at both versions and choose one. |
 | **That file is not a copy saved by this app.** | Choose the file that **Save a copy of everything** made. Its name starts with `car-records`. |
+| A saved copy cannot be found on the iPhone | Save it again: in the sheet that opens choose **Save to Files**, pick **On My iPhone**, press **Save**. Then, when loading, press **Browse** and open that folder. |
 | GitHub shows **Page not found** for a link from the app | That browser is not signed in to GitHub as you. Do step 8d by hand in the browser where you use GitHub. |
 | **Set up the reader first** | The file from step 8d is not in `car-records`. Do step 8d, then press **Check again**. |
 | **Being read…** for more than five minutes | Open `car-records` on GitHub and press **Actions**. A red mark on the newest **Read invoices** run says what went wrong. Then press **Send it again** in the app. |

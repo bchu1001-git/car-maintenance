@@ -5,7 +5,7 @@ import * as M from '../model.js';
 import * as D from '../dates.js';
 import { ITEMS } from '../items.js';
 import { renameCar, removeReading } from '../ops.js';
-import { back, n0, saveFile } from './parts.js';
+import { back, n0, saveFile, savedText, handsOver } from './parts.js';
 import { confirmSheet } from './sheets.js';
 import { syncPanel } from './sync.js';
 import { syncConfig } from '../store.js';
@@ -71,8 +71,9 @@ export function settings(ctx) {
         ? 'Your records are kept on this device and in your private repository on GitHub. A saved copy holds the records only, never the key.'
         : 'Everything is kept in this browser on this device. Nothing is sent anywhere.'),
       h('div', { class: 'actions' },
-        h('button', { class: 'btn', type: 'button', onclick: () => { saveFile(`car-records-${today}.json`, copyText(ctx.all, ctx.now()), 'application/json'); ctx.toast('Saved a copy.'); } }, 'Save a copy of everything'),
-        ctx.local && !syncConfig() ? h('button', { class: 'btn danger', type: 'button', onclick: startOver }, 'Start over from the files on this Mac') : null)),
+        h('button', { class: 'btn', type: 'button', onclick: async () => { const said = savedText(await saveFile(`car-records-${today}.json`, copyText(ctx.all, ctx.now()), 'application/json')); if (said) ctx.toast(said); } }, 'Save a copy of everything'),
+        ctx.local && !syncConfig() ? h('button', { class: 'btn danger', type: 'button', onclick: startOver }, 'Start over from the files on this Mac') : null),
+      handsOver() ? h('p', { class: 'note' }, 'A sheet opens to ask where the copy goes. Choose Save to Files, then a folder you will find again.') : null),
     h('a', { class: 'more', href: '#/copy' }, 'Load a saved copy', icon('next')),
 
     h('p', { class: 'foot' }, `Version ${BUILD}`));

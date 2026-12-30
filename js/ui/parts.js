@@ -61,11 +61,46 @@ export function visitRow(v) {
 export const newestFirst = (visits) => visits.slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.miles || 0) - (a.miles || 0) || a.id.localeCompare(b.id)));
 
 /** Hands the person a file to keep. */
-export function saveFile(name, text, type) {
-  const url = URL.createObjectURL(new Blob([text], { type }));
+/**
+ * True where a file is handed to the device's share sheet instead of being downloaded: an iPhone
+ * or iPad, and any app opened from a Home Screen. A download there either does nothing or lands
+ * where it is hard to find, while the share sheet lets the owner say where the file goes.
+ */
+export function handsOver(file) {
+  try {
+    const probe = file || new File([''], 'car-records.json', { type: 'application/json' });
+    const homeScreen = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    return (homeScreen || apple) && typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [probe] });
+  } catch { return false; }
+}
+
+/**
+ * Saves a file made by the app. Call it straight from a press, with nothing awaited before it: the
+ * share sheet only opens for a press. The answer says how it went:
+ *   'handed'  the share sheet was used (the app cannot know which choice was made there)
+ *   'none'    the share sheet was closed without a choice, so nothing was saved
+ *   'saved'   the browser downloaded it
+ */
+export async function saveFile(name, text, type) {
+  const file = new File([text], name, { type });
+  if (handsOver(file)) {
+    try {
+      await navigator.share({ files: [file] });
+      return 'handed';
+    } catch (err) {
+      if (err && err.name === 'AbortError') return 'none';
+      console.warn('The share sheet would not open, so the file was downloaded instead:', err);
+    }
+  }
+  const url = URL.createObjectURL(file);
   const a = h('a', { href: url, download: name });
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+  return 'saved';
 }
+
+/** What to say after saveFile, or nothing when the share sheet has already shown how it went. */
+export const savedText = (how) => (how === 'saved' ? 'Saved to this device’s downloads.' : how === 'none' ? 'Nothing was saved.' : '');

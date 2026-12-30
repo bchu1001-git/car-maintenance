@@ -11,6 +11,7 @@ let sync = null;      // { owner, repo, token, device, branch } once this device
 let base = {};        // what the repository looked like at the last sync
 let outbox = [];      // invoices waiting to go to the reader: { id, at, shop, pictures: [base64 of a cut picture] }
 let asks = [];        // what was asked about a request already sent: { id, what: 'discard' | 'again' }
+let before = null;    // the records as they were before a saved copy was last loaded: { at, text }
 const listeners = new Set();
 
 function openDb() {
@@ -42,6 +43,7 @@ export async function open() {
   base = (sync && (await tx('readonly', (s) => s.get('base')))) || {};
   outbox = (await tx('readonly', (s) => s.get('outbox'))) || [];
   asks = (sync && (await tx('readonly', (s) => s.get('asks')))) || [];
+  before = (await tx('readonly', (s) => s.get('before'))) || null;
   return state;
 }
 
@@ -116,6 +118,17 @@ export async function dropAsks(ids) {
   if (!asks.some((a) => ids.includes(a.id))) return;
   asks = asks.filter((a) => !ids.includes(a.id));
   await tx('readwrite', (s) => s.put(asks, 'asks'));
+}
+
+/**
+ * The records as they were just before a saved copy was last loaded, as the text of a copy, so that
+ * a load can be looked at again and gone back on. One is kept: the next load replaces it. It lives
+ * on this device only and is never synced.
+ */
+export const beforeLoad = () => before;
+export async function keepBeforeLoad(text, at) {
+  before = { at, text };
+  await tx('readwrite', (s) => s.put(before, 'before'));
 }
 
 export async function saveBase(next) {

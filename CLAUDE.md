@@ -131,7 +131,15 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   that was removed cannot return under its old id, because a reading's removal is for good in
   `merge.js`; it returns under a new one (`restoreReading`). A copy never holds the device key, a
   picture, or a reading nobody has checked. It carries `app: 'Car'` and `copy: 1`; a higher number
-  is refused, and a copy saved before copies had a number is still read.
+  is refused, and a copy saved before copies had a number is still read. Just before a load, the
+  records as they are go into IndexedDB under `before` (one slot, this device only, never synced),
+  and the same screen offers them back.
+- A file the app makes is saved through `saveFile` in `js/ui/parts.js` and nowhere else. On an
+  iPhone or iPad, and in any Home Screen app, it goes to the share sheet (`navigator.share` with the
+  file and nothing else), because a download from a Home Screen app either does nothing or lands
+  where the owner cannot find it. Call it straight from a press, with nothing awaited first, or the
+  sheet will not open. The app cannot tell what was chosen in the sheet, so it never says "Saved"
+  after one; it only says so after a download, and says "Nothing was saved" when the sheet was closed.
 - An invoice uses one id all the way: the request `inbox/<id>.json` with its cut pictures
   `inbox/<id>/<n>.jpg` (sent in one commit), then the visit `visits/<id>.json` and its kept pictures
   `pictures/<id>/<n>.jpg`. The request file doubles as the record of a failure (`error`, `tries`).
@@ -239,8 +247,11 @@ its own folder beside today's files, decided when there is one).
 - Once a device is connected, the private repository is the truth and `../records/` on the Mac is an
   old snapshot. "Start over from the files on this Mac" only shows on a local copy that is not connected.
 - Loading a saved copy, the two-versions screen and the layout safeguard were tested against the
-  pretend GitHub and in Chromium only. Saving a file from the Home Screen app on an iPhone, and
-  choosing one there, have not been tried.
+  pretend GitHub and in Chromium only.
+- Saving a file on the owner's iPhone (2026-12-30, the Home Screen app, by download): the app said
+  it was saved and he could not find the file. Saving now goes through the share sheet there, which
+  was only tried in Chromium with a pretend sheet. Whether the real sheet opens for a `.json` file,
+  and whether the file picker then offers it, is for him to report.
 - A saved copy holds the records, not the kept pictures of invoices. A visit brought back from a
   copy after it was removed comes back without its pictures, which were removed with it.
 - The two-versions screen shows the date, mileage, shop, jobs and total of each version and says in

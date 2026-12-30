@@ -1,10 +1,12 @@
 // Settings › Load a saved copy: choose the file, see what it would change, then bring records back.
-// Loading a copy never removes anything, and a copy of the records as they are is saved first.
+// Loading a copy never removes anything, and how the records were just before is kept on the
+// device, so that a load can be looked at again and gone back on.
 
 import { h } from './h.js';
 import * as C from '../costs.js';
 import * as D from '../dates.js';
-import { back, n0, jobNames, saveFile } from './parts.js';
+import { back, n0, jobNames, saveFile, savedText } from './parts.js';
+import { beforeLoad, keepBeforeLoad } from '../store.js';
 import { confirmSheet } from './sheets.js';
 import { copyText, readCopy, compareCopy, loadCopy, differences, MAX_COPY } from '../copy.js';
 import { isBlankCar } from '../sync/merge.js';
@@ -37,9 +39,20 @@ export function loadACopy(ctx) {
   const picker = (label) => h('label', { class: 'pick' }, h('b', null, label), 'A file saved with “Save a copy of everything”. Its name starts with car-records.', input);
 
   if (!chosen) {
+    // How the records were before the last load, kept on this device.
+    const kept = beforeLoad();
+    const was = kept ? readCopy(kept.text) : null;
+    const day = was && was.ok ? D.today(new Date(kept.at)) : '';
     return h('div', null, head,
       h('p', { class: 'sub' }, 'Brings records back from a copy you saved. You see what it would change before anything happens, and it never removes a visit.'),
-      picker('Choose the file'), problem);
+      picker('Choose the file'), problem,
+      was && was.ok ? [
+        h('h2', { class: 'label' }, 'Before the last load'),
+        h('div', { class: 'panel' },
+          h('p', { class: 'note' }, `Your records as they were on ${D.mdy(day)}, just before a copy was loaded, are kept on this device: ${count(was.copy.visits.length, 'visit', 'visits')}.`),
+          h('div', { class: 'actions' },
+            h('button', { class: 'btn', type: 'button', onclick: () => { chosen = { name: 'Your records before the last load', copy: was.copy, skipped: was.skipped }; ctx.redraw(); } }, 'See what it would change'),
+            h('button', { class: 'btn', type: 'button', onclick: async () => { const said = savedText(await saveFile(`car-records-before-loading-${day}.json`, kept.text, 'application/json')); if (said) ctx.toast(said); } }, 'Save it as a file')))] : null);
   }
 
   const { copy, skipped } = chosen;
@@ -71,12 +84,12 @@ export function loadACopy(ctx) {
       });
       if (!yes) return;
     }
-    // A way back from this, in case the wrong file was chosen.
-    if (had) saveFile(`car-records-before-loading-${ctx.today}.json`, copyText(ctx.all, ctx.now()), 'application/json');
     const now = ctx.now();
+    // A way back from this, in case the wrong file was chosen: how the records are now is kept first.
+    if (had) await keepBeforeLoad(copyText(ctx.all, now), now);
     await ctx.apply((s) => loadCopy(s, copy, { all, now }));
     chosen = null;
-    ctx.toast(had ? 'Loaded. A copy of how your records were was saved first.' : 'Loaded.');
+    ctx.toast(had ? 'Loaded. How your records were is kept under Load a saved copy.' : 'Loaded.');
     ctx.go('#/log');
   };
 
@@ -134,5 +147,5 @@ export function loadACopy(ctx) {
         h('div', { class: 'actions' }, h('button', { class: 'btn danger', type: 'button', onclick: () => load(true) }, 'Go back to the copy'))] : null),
     h('p', { class: 'foot' }, blank
       ? 'A copy holds the records only, not the pictures kept with a visit.'
-      : 'Either way, a copy of your records as they are now is saved first, and no visit is removed. A copy holds the records only: pictures kept with a visit that was removed do not come back.'));
+      : 'Either way, how your records are now is kept on this device first, and no visit is removed. A copy holds the records only: pictures kept with a visit that was removed do not come back.'));
 }
