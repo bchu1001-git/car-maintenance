@@ -23,7 +23,9 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   reader. A few seconds after an invoice arrives it runs the real robot (`robots/read-invoice.mjs`)
   with the made-up answer in `tests/reading.js`, so nothing leaves this computer. `curl -X POST
   http://localhost:5180/local/reader/fail` makes the next reading fail; `/off` and `/on` remove and
-  restore the reader's file; `/run` runs the robot now. Use a made-up invoice, never a real one, for
+  restore the reader's file; `/old` puts it back as it was for one car and `/crooked` adds the
+  line for other cars out of place; `/run` runs the robot now. Like GitHub, the pretend reader is
+  started for a car in a folder only when the file has the line for it. Use a made-up invoice, never a real one, for
   anything that is screenshotted or kept. A gas receipt sent from the Fuel tab is played the same
   way, with the made-up fuel answer in the same file.
 - Try the daily check without GitHub: the dev server plays that too, with a made-up ToDo file and
@@ -37,7 +39,9 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   without `?n=2` takes that away again.
 - Try more than one car: connect two pretend devices (`127.0.0.1` and `[::1]`), add a car on one
   (Settings, Add a car) and sync the other. The pretend repository then has `cars/<id>/`. The
-  pretend reader and the pretend daily check only know the first car, like the real ones.
+  pretend reader and the pretend daily check go through every car, like the real ones. A sheet
+  only closes in the tab that is in front: bring a pretend device's tab forward before pressing
+  anything that confirms in a sheet, or the press seems to do nothing until the tab is shown.
 - Try two versions of a visit: connect two pretend devices (`127.0.0.1` and `[::1]`), change the same
   visit on both while one of them cannot reach `/fake-github`, then let it sync.
 - Try the real reader on pictures that are already cut: `GEMINI_API_KEY=... node
@@ -66,8 +70,8 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   shown; the sync settings, the invoices waiting to be sent, and small look-and-feel choices
   (localStorage).
 - `js/invoice.js`: the reader's answer into a visit to check, with the sums compared against the
-  totals printed on the page. Pure. `js/reader-setup.js`: the text of the file that starts the reader
-  and the pages the owner is sent to. Pure. `js/pages.js`: a chosen file into page pictures, and a
+  totals printed on the page. Pure. `js/reader-setup.js`: the text of the file that starts the reader,
+  the pages the owner is sent to, and what a reader's file is started by (`readerPaths`). Pure. `js/pages.js`: a chosen file into page pictures, and a
   page into its cut picture (device code: it draws on a canvas; `keptParts` and `anyCut` in it are
   pure and tested).
 - `js/copy.js`: a saved copy of the records: its text, reading one back, what loading it would
@@ -80,7 +84,9 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
 - `robots/`: what GitHub runs inside the private repository. `reader.mjs` asks the AI service
   (one instruction and answer sheet for an invoice, another for a gas receipt);
   `read-invoice.mjs` works through `inbox/`, invoices and receipts alike. `daily-check.mjs` writes the Car to-dos, opens the
-  odometer email and reads a reply. They import the rules from `js/` as they are.
+  odometer email and reads a reply. They import the rules from `js/` as they are. Both go through
+  every car: `carFolders` in `read-invoice.mjs` is the one list of them. `tests/robots-cars.test.js`
+  holds the tests of both with more than one car.
 - `vendor/pdfjs/`: Mozilla's pdf.js 6.5.438 (the legacy build, two files and its license), which opens
   PDFs. It is fetched only when a PDF is first chosen and is not kept for offline use.
 - `js/sync/`: syncing with a private GitHub repository. `files.js` (one record, one file, always
@@ -142,6 +148,36 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   tied to the car it was drawn for. When the car changes, `forgetScreens` in `main.js` clears what
   was typed or half done; add any new screen's memory there. When a sync removes the car on
   screen, the app closes what is open and goes Home.
+- The robots serve every car. `carFolders` in `robots/read-invoice.mjs` lists them: the first car
+  at the top, then each folder under `cars/` whose name is a car's id and that no line in the
+  first car's `deleted.json` has removed. The layout is checked once, at the top, before anything
+  is read. The reader does for each folder exactly what it does for the top, so the first car's
+  files come out byte for byte as before. Nothing is ever written into a removed car's folder.
+- The reader's file is started by two paths, `inbox/*.json` and `cars/*/inbox/*.json`. A file
+  from before more than one car has only the first, and GitHub then never starts the reader for
+  a folder. Each sync reads the file once per version of it (`readerPaths`, kept as
+  `base.readerFolders` on the first car) and `readerStarts` in `auto.js` says which it is:
+  `every`, `first`, `crooked` (the second line is there but out of line, so GitHub cannot read
+  the file and no car is read for) or `unknown`. A picture is never taken for a car the reader
+  would not start for (`readerCovers`): it would wait on GitHub unread, and the app would have
+  to say "being read" about something nothing is reading. The app cannot change the file; it
+  shows the owner the change and checks it afterwards.
+- A Car to-do's key comes from `alertKey` in `js/alerts.js` and nowhere else. The first car's
+  keys are as they were with one car, so nothing of its is written twice. Another car's end in
+  its id, which no key ending `-soon` or `-due` can equal. The car's name goes into a title
+  (`Car: <name> · <item>, due …`), and into the odometer email, only when there is more than one
+  car; with one car every word is as it was. A to-do already in ToDo is never renamed.
+- Each car has its own `alerts.json`, beside its other files, and the app shows the shown car's.
+  The to-dos of every car go into ToDo's file in one change. When they cannot be written, the
+  owner is told in one issue for the whole repository: a second car's trouble is a comment on
+  the open one, and it is closed when no car is held up any more.
+- Each car is asked for its odometer in an email of its own. The title must go on starting
+  `Car: odometer`, because the check's file lets a reply through on those words; with more than
+  one car it reads `Car: odometer check for <name>, <month>`. A reply is matched to its car by
+  the issue's number in that car's `alerts.json`, never by the name. One that matches no car goes
+  to the first car only when its title names no car (as every email did with one car); a named
+  one that matches nothing is answered and saved nowhere, because its car was removed. A name is
+  written without any `@`, so it can never mention anyone.
 - A new car has no tank size and no rating (`car.fuel` holds nulls) until someone gives them:
   the usual ones in `fuel.js` are the first car's. The Fuel tab leaves out what needs them.
 - A saved copy holds one car. It carries `carId` when it is not the first car's, and loading it
@@ -324,14 +360,11 @@ Everything in the first plan is built, and so are the Fuel tab and reading a pho
 receipt into a fill-up. Dropped by the owner: a to-do when miles per gallon falls (he reads
 the chart instead). Talked about and left for later: warranties, tread depth.
 
-More cars and more people, in three steps. Step 1 is built: cars in the app and in sync. Still to
-build, each on the owner's go-ahead:
+More cars and more people, in three steps. Step 1 is built: cars in the app and in sync. Step 2
+is built: the reader and the daily check for every car. It needs one change by the owner on
+GitHub, to a reader's file added before it: the new line (see `docs/upkeep.md`). Still to build,
+on the owner's go-ahead:
 
-- Step 2, the robots for every car. The reader only looks in the top-level `inbox/` (its file is
-  started by `inbox/*.json`), and the daily check only reads the first car. Until then
-  `robotsCover` in `auto.js` is false for any other car, and the screens for reading a picture and
-  for the to-dos say "Not for this car yet". Planned: to-dos named `Car: <name> · <item>` once
-  there is more than one car, one odometer email a car, and one edit to the reader's file on GitHub.
 - Step 3, other people's phones and finishing: a guide for connecting someone else's phone with a
   device key of its own, a saved copy that holds every car, and the two guides brought up to date.
   The owner chose one shared repository: everyone connected sees and can change every car.
@@ -414,3 +447,16 @@ build, each on the owner's go-ahead:
 - The app asks for the odometer of the car that is shown, and only that one.
 - A device running a version from before more than one car shows the first car only. It loses
   nothing and harms nothing, and it shows the rest once it updates.
+- The robots for more than one car were tested in Node and in Chromium against the pretend
+  GitHub, a made-up ToDo file and made-up issues, with made-up cars. Nothing of it has run on
+  real GitHub: not the reader started by a picture in a car's folder, not a to-do or an email
+  for a second car, not a reply to one.
+- Where an item is done (a shop, yourself, Costco) is the same for every car: it comes from
+  `items.js`. A second car's rotation and tires are grouped under Costco on Home, and its to-do
+  says "At Costco.", whoever owns it.
+- A to-do keeps the title it was written with. One written while there was one car has no name
+  in it after a second car is added, and a renamed car's older to-dos carry the old name.
+- Removing a car leaves the to-dos already written for it in ToDo, and its odometer email open
+  on GitHub. A reply to that email is answered and nothing is saved.
+- The test email and the test to-do are about the first car only.
+- The to-dos screen shows the car that is showing. There is no one screen for every car's.

@@ -7,6 +7,9 @@
 // owner to check, moves the pictures beside it, and removes the request. When a request cannot be
 // read, the reason is written into the request, where the app shows it.
 //
+// The first car's files are the top of the repository. Every other car has a folder, cars/<id>/,
+// with the same files inside, its own inbox/ among them. Each car is worked through in turn.
+//
 // A request whose id starts with f is a gas receipt. What is read from it is written into the
 // request itself, which then waits there until the owner has checked it and saved the fill-up.
 //
@@ -28,6 +31,7 @@ import {
   requestIdOf, requestPath, sentPicture, keptPicture, visitPath, readRequest, serializeRequest,
   serializeVisit, readDeleted, DELETED, LAYOUT_FILE, checkLayout, isReceipt, readFillups, FILLUPS,
 } from '../js/sync/files.js';
+import { isCarId, removedCars, FIRST } from '../js/sync/cars.js';
 import { read as readWithGemini, ReadError } from './reader.mjs';
 
 const MAX_PICTURE = 8 * 1024 * 1024;
@@ -93,13 +97,40 @@ export async function stopIfNewer(dir) {
 }
 
 /**
- * Works through every request waiting in `dir`. `read` is given { pictures, kind } and returns the
- * reader's answer; kind is 'fuel' for a gas receipt and 'invoice' otherwise. Returns
- * { read: [ids], failed: [{ id, reason }], cleared: [ids] }.
+ * Every car in the records at `root`, the first one first: [{ id, dir }], where `dir` is the
+ * folder that holds that car's files. A car that was removed is left out, even if a folder of its
+ * own is still there: the next device to sync takes that away.
  */
-export async function processRequests(dir, { read, now = () => new Date().toISOString() }) {
+export async function carFolders(root) {
+  const out = [{ id: FIRST, dir: root }];
+  let names = [];
+  try { names = (await readdir(path.join(root, 'cars'), { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name).sort(); } catch { return out; }
+  let gone = new Set();
+  try { gone = removedCars({ deleted: readDeleted(await readFile(path.join(root, DELETED), 'utf8')) || [] }); } catch { /* nothing has been removed yet */ }
+  for (const id of names) if (isCarId(id) && !gone.has(id)) out.push({ id, dir: path.join(root, 'cars', id) });
+  return out;
+}
+
+/**
+ * Works through every request waiting in the records at `root`, one car after another. `read` is
+ * given { pictures, kind } and returns the reader's answer; kind is 'fuel' for a gas receipt and
+ * 'invoice' otherwise. Returns { read: [ids], failed: [{ id, reason }], cleared: [ids] }.
+ */
+export async function processRequests(root, { read, now = () => new Date().toISOString() }) {
   const out = { read: [], failed: [], cleared: [] };
-  await stopIfNewer(dir);
+  await stopIfNewer(root);
+  for (const car of await carFolders(root)) {
+    const did = await processCar(car.dir, { read, now });
+    out.read.push(...did.read);
+    out.failed.push(...did.failed);
+    out.cleared.push(...did.cleared);
+  }
+  return out;
+}
+
+/** The same, for one car: `dir` is the folder that holds its files. */
+async function processCar(dir, { read, now }) {
+  const out = { read: [], failed: [], cleared: [] };
   let names = [];
   try { names = (await readdir(path.join(dir, 'inbox'))).sort(); } catch { return out; }
   let removed = new Set();

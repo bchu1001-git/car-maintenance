@@ -9,6 +9,33 @@ export const SECRET_NAME = 'GEMINI_API_KEY';
 
 export const APP_NAME = 'car-maintenance';
 
+/** What starts the reader for the first car's pictures, and for the pictures of a car in a folder. */
+export const FIRST_PATH = 'inbox/*.json';
+export const FOLDERS_PATH = 'cars/*/inbox/*.json';
+
+/**
+ * What the reader's file, as it is in the repository, is started by. Returns { covers, crooked }:
+ *   covers    it also starts for a car in a folder. A file added before the app knew more than
+ *             one car does not: it lacks the line with FOLDERS_PATH.
+ *   crooked   that line is there, but does not start in the same column as the line for the
+ *             first car. GitHub cannot read such a file, so the reader starts for no car at all.
+ */
+export function readerPaths(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  const indentOf = (wanted) => {
+    for (const line of lines) {
+      const m = /^([ \t]*)-[ \t]*(['"]?)(.+?)\2[ \t]*(#.*)?$/.exec(line);
+      if (m && m[3] === wanted) return m[1];
+    }
+    return null;
+  };
+  const first = indentOf(FIRST_PATH);
+  const folders = indentOf(FOLDERS_PATH);
+  const crooked = folders != null && (folders.includes('\t') || (first != null && first !== folders));
+  return { covers: folders != null && !crooked, crooked };
+}
+export const coversFolders = (text) => readerPaths(text).covers;
+
 /** The name of the app's own public repository, worked out from where the app is served. */
 export function appName(hostname, pathname) {
   const first = String(pathname || '').split('/').filter(Boolean)[0];
@@ -29,7 +56,8 @@ export function workflowText(app = APP_NAME) {
     'on:',
     '  push:',
     '    paths:',
-    "      - 'inbox/*.json'",
+    "      - '" + FIRST_PATH + "'",
+    "      - '" + FOLDERS_PATH + "'",
     '  workflow_dispatch:',
     '',
     'permissions:',
@@ -68,5 +96,7 @@ export function setupLinks({ owner, repo, branch }, app = APP_NAME) {
   return {
     secret: onGitHub + '/settings/secrets/actions/new',
     file: onGitHub + '/new/' + encodeURIComponent(branch || 'main') + '?filename=' + encodeURIComponent(READER_FILE) + '&value=' + encodeURIComponent(workflowText(app)),
+    // The page that changes the file once it is there. GitHub cannot be handed the new text for it.
+    edit: onGitHub + '/edit/' + encodeURIComponent(branch || 'main') + '/' + READER_FILE,
   };
 }

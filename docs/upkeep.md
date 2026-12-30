@@ -96,8 +96,40 @@ records stay in `car-records`.
 - **Remove one:** change to it, then Settings, **Remove** and its name. It goes from every device
   at its next sync, with everything logged for it, and cannot be brought back in the app. The
   first car cannot be removed.
-- **Not yet:** reading a picture of an invoice or a gas receipt, the to-dos and the odometer
-  email work for the first car only. For another car, type the visit or the fill-up in.
+- **Reading a picture:** an invoice or a gas receipt is read for whichever car is showing when
+  you send it. Change car first, then send.
+- **To-dos:** the daily check looks at every car. With one car a to-do is named as it always was.
+  With more than one, the car's name is added: `Car: CX-5 · Oil and filter, due now`. A to-do
+  that is already in ToDo keeps the name it was written with.
+- **The odometer email:** each car is asked about in an email of its own, with its name in the
+  subject. A reply is saved to the car that email was about. If that car has been removed since,
+  the reply is answered and nothing is saved.
+- **Settings, To-dos and the email** shows what the check did for the car that is showing.
+- **After removing a car:** the Car to-dos already written for it stay in ToDo. Delete them there.
+
+### The reader's file, for more than one car
+
+A reader that was set up before the app could hold more than one car reads for the first car
+only. Settings, **Reading invoices** says so at the top ("One change, for more than one car")
+and has buttons for each step. By hand, on a computer where the browser is signed in to GitHub
+as the owner of `car-records`:
+
+1. In the app, open Settings, **Reading invoices**, and press **Copy the file's text**. (Or copy
+   the text from step 8d of `setup.md`.)
+2. Open `car-records` on GitHub. Open the folder `.github`, then `workflows`, then the file
+   `read-invoice.yml`.
+3. Press the pencil at the top right of the file.
+4. Click in the large box, select everything in it, and paste over it.
+5. Press **Commit changes**, then **Commit changes** again in the box that appears.
+6. Back in the app, on the same screen, press **Check again** at the bottom. It should say
+   "Ready", and that the reader starts for every car.
+
+The new text differs from the old by one line: `- 'cars/*/inbox/*.json'`, right under
+`- 'inbox/*.json'` and starting in the same column. If that line is added out of line with the
+one above it, GitHub cannot read the file and the reader stops for every car. The app notices
+and says "The reader's file needs fixing"; replacing the whole text, as above, puts it right.
+
+Nothing needs changing for the daily check: its file is the same for one car or many.
 
 ## A copy of your records
 

@@ -191,6 +191,7 @@ on:
   push:
     paths:
       - 'inbox/*.json'
+      - 'cars/*/inbox/*.json'
   workflow_dispatch:
 
 permissions:

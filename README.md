@@ -13,7 +13,8 @@ A small web app that tracks a car's maintenance: what was done, what it cost, an
 - **Rules** for when each item is due can be changed per car.
 - **More than one car:** add a car in Settings and change car with its name at the top of Home.
   Each car has its own log, costs, fuel and rules, and every car syncs to every connected device.
-  For now, reading a picture and the daily to-dos work for the first car only.
+  Pictures are read for the car that is showing, and the daily to-dos and the odometer email
+  cover every car, with the car's name in the title once there is more than one.
 - **Invoices:** hand it the shop's PDF or pictures of each page, cut out the parts that are
   personal (as many as there are), and it is read into a visit for you to check. Only the cut
   picture leaves the device. A reading of a visit that is already in the log takes its place.

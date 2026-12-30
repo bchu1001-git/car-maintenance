@@ -7,6 +7,7 @@ import { newCar } from '../ops.js';
 import { back, n0 } from './parts.js';
 import { show, confirmSheet, typedMiles } from './sheets.js';
 import { syncConfig } from '../store.js';
+import { checkNotes } from '../sync/auto.js';
 
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -60,7 +61,9 @@ export function carsPanel(ctx) {
       title: `Remove ${mine.name}?`,
       text: 'Every visit, fill-up and reading logged for it is removed from this device'
         + (syncConfig() ? ', from your private repository, and from every other device at its next sync.' : '.')
-        + ' This cannot be undone. Your other cars are not touched.',
+        + ' This cannot be undone. Your other cars are not touched.'
+        // The daily check only ever adds to ToDo, so what it wrote for this car is the owner's to clear.
+        + (((checkNotes() || {}).todos || []).length ? ' Car to-dos already written for it stay in ToDo until you delete them there.' : ''),
       yes: 'Remove this car', danger: true,
     });
     if (!yes) return;

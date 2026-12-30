@@ -15,6 +15,8 @@
 // can be tried here with nothing leaving this computer. To change how it behaves while it runs:
 //   curl -X POST http://localhost:5180/local/reader/off     the repository has no reader set up
 //   curl -X POST http://localhost:5180/local/reader/on      it has one again
+//   curl -X POST http://localhost:5180/local/reader/old     it has the file as it was for one car
+//   curl -X POST http://localhost:5180/local/reader/crooked it has the new line, added out of place
 //   curl -X POST http://localhost:5180/local/reader/fail    the next reading fails
 //   curl -X POST http://localhost:5180/local/reader/run     run the robot now
 // Started with CAR_READER=real and GEMINI_API_KEY set, the robot asks the real AI service instead,
@@ -43,7 +45,7 @@ import { fakeGitHub } from '../tests/fake-github.js';
 import { LAYOUT_FILE } from '../js/sync/files.js';
 import { robotRuns } from '../tests/robot-run.js';
 import { reading, fuelReading } from '../tests/reading.js';
-import { READER_FILE, workflowText } from '../js/reader-setup.js';
+import { READER_FILE, workflowText, coversFolders, FOLDERS_PATH } from '../js/reader-setup.js';
 import { read as readWithAI, ReadError } from '../robots/reader.mjs';
 import { inFolder } from '../tests/robot-run.js';
 import { fakeTodo, fakeIssues } from '../tests/fake-todo.js';
@@ -72,6 +74,9 @@ async function standIn({ kind } = {}) {
 }
 const realReader = ({ pictures, kind }) => readWithAI({ pictures, kind, key: process.env.GEMINI_API_KEY });
 
+// The reader's file as it was when the app knew one car: it starts for the first car's pictures only.
+const oldWorkflowText = () => workflowText().split('\n').filter((line) => !line.includes(FOLDERS_PATH)).join('\n');
+
 async function runRobot() {
   if (robotBusy || !hub.files().has(READER_FILE)) return null;
   robotBusy = true;
@@ -83,12 +88,16 @@ async function afterAChange() {
   if (DUMP) {
     await mkdir(DUMP, { recursive: true });
     for (const name of files.keys()) {
-      const m = /^inbox\/([vf][a-z0-9]+)\/(\d+)\.jpg$/.exec(name);
+      const m = /^(?:cars\/c[a-z0-9]+\/)?inbox\/([vf][a-z0-9]+)\/(\d+)\.jpg$/.exec(name);
       if (m) await writeFile(path.join(DUMP, `${m[1]}-${m[2]}.jpg`), hub.bytes(name));
     }
   }
   if (REAL) return;
-  const waiting = [...files].some(([name, text]) => /^inbox\/[vf][a-z0-9]+\.json$/.test(name) && !/"error"|"reading"/.test(String(text)));
+  // Like GitHub, the reader is started by what its own file names: the first car's requests, and
+  // those of a car in a folder only when the file has the line for them.
+  const folders = coversFolders(String(files.get(READER_FILE) || ''));
+  const asks = folders ? /^(?:cars\/c[a-z0-9]+\/)?inbox\/[vf][a-z0-9]+\.json$/ : /^inbox\/[vf][a-z0-9]+\.json$/;
+  const waiting = [...files].some(([name, text]) => asks.test(name) && !/"error"|"reading"/.test(String(text)));
   if (!waiting) return;
   clearTimeout(robotTimer);
   robotTimer = setTimeout(() => runRobot().catch((err) => console.log('The pretend reader stopped:', err.message)), 3000);
@@ -139,6 +148,8 @@ const server = createServer(async (req, res) => {
       const what = url.pathname.slice('/local/reader/'.length);
       if (what === 'off') hub.write(READER_FILE, null, 'Remove the reader');
       else if (what === 'on') hub.write(READER_FILE, workflowText(), 'Add the reader');
+      else if (what === 'old') hub.write(READER_FILE, oldWorkflowText(), 'Add the reader as it was for one car');
+      else if (what === 'crooked') hub.write(READER_FILE, workflowText().replace("      - '" + FOLDERS_PATH + "'", "  - '" + FOLDERS_PATH + "'"), 'Add the line for other cars out of place');
       else if (what === 'fail') failNext = true;
       else if (what === 'run') return send(200, 'application/json', JSON.stringify(await runRobot()));
       else return send(404, 'text/plain', 'Not found');

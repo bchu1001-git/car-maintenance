@@ -16,6 +16,7 @@
 
 import { syncRecords, READER_FILE, CHECK_FILE } from './sync.js';
 import { LAYOUT_FILE } from './files.js';
+import { readerPaths } from '../reader-setup.js';
 import { emptyState } from '../ops.js';
 
 /** The first car's id: it has no folder. */
@@ -118,7 +119,10 @@ async function removeFolders(client, branch, ids, device) {
  *         first car is always there. `local` may carry the car's name for the history (local.car.name).
  *
  * Returns { cars, found, removed, sent, received, unreadable }:
- *   cars        by car id, what syncRecords returned for it
+ *   cars        by car id, what syncRecords returned for it. The first car's `base` also carries
+ *               `readerFolders`: { sha, covers, crooked }, whether the reader's file in the
+ *               repository starts for a car in a folder too (see readerPaths), or null when
+ *               there is no such file. The file is read once for each version of it.
  *   found       ids of cars this device did not have, which are now in `cars`
  *   removed     ids of cars that were removed, here or on another device; nothing of theirs is
  *               kept on GitHub, and this device should let go of them too
@@ -147,6 +151,13 @@ export async function syncAll({ client, cars, device = '', branch = 'main', now 
   if (leaving.length) out.sent += await removeFolders(view, branch, leaving, device);
 
   const ids = [...new Set([...Object.keys(cars).filter(isCarId), ...there])].filter((id) => !removed.has(id)).sort();
+
+  const file = head ? (await view.tree(head.tree)).get(READER_FILE) || null : null;
+  const known = mine(FIRST).base.readerFolders || null;
+  let readerFolders = null;
+  if (file) readerFolders = known && known.sha === file ? known : { sha: file, ...readerPaths(await view.blob(file)) };
+  out.cars[FIRST].base = { ...out.cars[FIRST].base, readerFolders };
+
   for (const id of ids) {
     const car = mine(id);
     const label = (car.local.car && car.local.car.updated && car.local.car.name) || '';

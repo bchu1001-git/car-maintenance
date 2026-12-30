@@ -5,7 +5,7 @@ import * as D from '../dates.js';
 import * as M from '../model.js';
 import * as store from '../store.js';
 import { back, n0 } from './parts.js';
-import { status, syncNow, checkReady, checkNotes, robotsCover } from '../sync/auto.js';
+import { status, syncNow, checkReady, checkNotes } from '../sync/auto.js';
 import { appName } from '../reader-setup.js';
 import { CHECK_FILE, TODO_SECRET, RUNS, todoRepo, cleanZone, checkHour, checkWorkflowText, checkLinks } from '../check-setup.js';
 import { REMIND_AT } from '../alerts.js';
@@ -51,18 +51,17 @@ function going(ctx) {
 export function checkSetup(ctx) {
   const config = store.syncConfig();
   const head = [back('Settings', '#/settings'), h('h1', null, 'To-dos and the email')];
-  // Until the daily check is taught about the other cars' folders, it looks at the first car only.
-  if (!robotsCover()) {
-    head.push(h('div', { class: 'panel soon' },
-      h('div', { class: 'kicker' }, 'Not for this car yet'),
-      h('p', { class: 'note' }, `For now, the daily check looks at ${store.stateOf(store.FIRST).car.name} only. To-dos and the odometer email for your other cars come with the next version of the app.`)));
-  }
+  // The check looks at every car and keeps notes for each. This screen shows the notes of the car on screen.
+  const several = ctx.cars.length > 1;
+  const mine = ctx.state.car.name;
+  if (several && checkReady()) head.push(h('p', { class: 'sub' }, `What the check did for ${mine}. Each car has its own to-dos; change car on Home to see another’s. The steps below are done once, for every car.`));
   const what = h('div', { class: 'panel' },
     h('div', { class: 'kicker' }, 'What it does'),
     h('p', { class: 'note' }, `Each morning a small program that GitHub runs in your private repository works out what is coming due, by the same rules as this app, and adds a to-do to the Home project in ToDo. Its title starts “Car:”, its date is the day the service is due, and it reminds you at ${REMIND_AT.replace(/^0/, '')} the next morning.`),
     h('p', { class: 'note' }, `One to-do is written when an item comes within ${n0(M.LEAD_MILES)} miles or ${M.LEAD_DAYS} days. If that one is no longer open in ToDo when the day comes, and the service is still not in the log, a second one says it is due now. Nothing more is written for that item until it has been done again.`),
     h('p', { class: 'note' }, 'It only adds. Ticking a to-do off in ToDo does not log the service: log it here.'),
-    h('p', { class: 'note' }, 'Early each month, if no mileage was typed into this app the month before, GitHub emails you to ask for the odometer. You can reply with just the number.'));
+    h('p', { class: 'note' }, 'Early each month, if no mileage was typed into this app the month before, GitHub emails you to ask for the odometer. You can reply with just the number.'),
+    several ? h('p', { class: 'note' }, `With more than one car, it does all of this for each car. A to-do’s title then carries the car’s name, as in “Car: ${mine} · Oil and filter, due now”, and each car is asked for its odometer in an email of its own, with its name in the subject. A reply is saved to the car the email was about.`) : null);
   if (!config) {
     return h('div', null, head, what,
       h('div', { class: 'panel' },

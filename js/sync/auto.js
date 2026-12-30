@@ -203,10 +203,20 @@ export function picturesKept(id) {
 /** Whether the reader robot's file is in the repository, as of the last sync. */
 export const readerReady = () => !!store.syncBase().reader;
 /**
- * Whether the robots (the reader and the daily check) look at the car that is shown. For now they
- * know the first car only: the others are theirs from the version that teaches them about folders.
+ * What the reader's file is started by, as of the last sync:
+ *   'every'     pictures of any car
+ *   'first'     the first car's only: the file is as it was when the app knew one car, and needs
+ *               one more line, added by hand, once
+ *   'crooked'   nothing: that line was added out of line with the one above it, and GitHub
+ *               cannot read the file
+ *   'unknown'   there is no file, or no sync has looked at it yet
  */
-export const robotsCover = () => store.shownCar() === FIRST;
+export function readerStarts() {
+  const known = store.baseOf(FIRST).readerFolders;
+  return !known ? 'unknown' : known.crooked ? 'crooked' : known.covers ? 'every' : 'first';
+}
+/** Whether a picture of the car that is shown would be read: of the first car, or the reader starts for every car. */
+export const readerCovers = () => (store.shownCar() === FIRST ? readerStarts() !== 'crooked' : readerStarts() === 'every');
 
 /** Whether the daily check's file is in the repository, as of the last sync. */
 export const checkReady = () => !!store.syncBase().checker;

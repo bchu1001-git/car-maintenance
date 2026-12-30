@@ -9,6 +9,9 @@
 // the month before. A reply to that email is read as a reading. What it has written and asked is
 // kept in alerts.json, which the app reads to show how the check is going.
 //
+// It does this for every car. The first car's files are the top of the repository; every other
+// car has a folder, cars/<id>/, with the same files inside, its own alerts.json among them.
+//
 // Needs Node 20 or later and nothing else. From the environment:
 //   CAR_ZONE      the owner's time zone, so that "today" is their day
 //   CAR_APP       the name of the app's public repository, for the link in the email
@@ -28,7 +31,8 @@ import { todayIn, mdy } from '../js/dates.js';
 import * as A from '../js/alerts.js';
 import { addCarTasks, readTodoFile, FeedProblem, TODO_FILE } from '../js/todo-feed.js';
 import { RUNS } from '../js/check-setup.js';
-import { save, stopIfNewer } from './read-invoice.mjs';
+import { folderOf } from '../js/sync/cars.js';
+import { save, stopIfNewer, carFolders } from './read-invoice.mjs';
 
 const n0 = (n) => Math.round(n).toLocaleString('en-US');
 
@@ -154,7 +158,10 @@ const asTrouble = (err) => {
   return new A.Trouble('The check stopped with a fault: ' + String((err && err.message) || err).slice(0, 200));
 };
 
-/** Adds the to-dos that are owed to ToDo's file. Returns the alerts now on record as written. */
+/**
+ * Adds the to-dos that are owed to ToDo's file: every car's, in one change to that file. `ledger`
+ * holds what has been written before, for every car. Returns the alerts now on record as written.
+ */
 async function writeTodos({ alerts, ledger, todo, today, now }) {
   if (!alerts.some((a) => !ledger.todos.some((t) => t.key === a.key))) return [];
   if (!todo) throw new A.Trouble('The key for ToDo’s repository is missing. Save it in this repository as the secret TODO_KEY.', true);
@@ -168,63 +175,128 @@ async function writeTodos({ alerts, ledger, todo, today, now }) {
       const n = made.added.length;
       if ((await todo.write(made.text, file.sha, 'Car: ' + (n === 1 ? '1 to-do added' : n + ' to-dos added'))) === 'conflict') continue;   // ToDo synced meanwhile: look again
     }
-    return owe.map((a) => ({ key: a.key, item: a.item, kind: a.kind, title: a.title, date: a.date, written: today, fresh: made.added.includes(a.key) }));
+    return owe.map((a) => ({ key: a.key, car: a.car || '', item: a.item, kind: a.kind, title: a.title, date: a.date, written: today, fresh: made.added.includes(a.key) }));
   }
   throw new A.Trouble('ToDo’s file kept changing while the to-dos were being added.');
 }
 
 /**
- * One morning's check. `todo` and `issues` are the two clients above (or stand-ins); `owner` is the
- * account to mention and `site` the app's address. It changes alerts.json in `dir` and nothing else
- * there. Returns { written: [titles], asked: month or null, trouble: text or null, skipped: reason or null }.
+ * Every car in the records at `root`, the first one first, each with its records, the files of
+ * its own that could not be read, its own copy of the check's file and its name.
+ */
+async function loadCars(root) {
+  const cars = [];
+  for (const { id, dir } of await carFolders(root)) {
+    const { state, unreadable } = await loadRecords(dir);
+    cars.push({ id, dir, state, unreadable: unreadable.map((file) => folderOf(id) + file), ledger: await loadLedger(dir), name: nameOf(state) });
+  }
+  return cars;
+}
+
+/** A car's name as it is written into a title. An @ is left out, so that a name never mentions anyone. */
+const nameOf = (state) => String((state.car && state.car.name) || '').replace(/@/g, '').trim() || 'A car with no name';
+
+/**
+ * One morning's check, of every car. `todo` and `issues` are the two clients above (or stand-ins);
+ * `owner` is the account to mention and `site` the app's address. Each car has its own
+ * alerts.json, beside its other files; the check changes those and nothing else in `dir`.
+ * With one car, everything is named as it always was. With more than one, a to-do and the
+ * odometer email carry the car's name, and each car is asked about in an email of its own.
+ * Returns { written: [titles], asked: month or null, trouble: text or null, skipped: reason or null,
+ * cars: [{ id, name, written, asked, trouble }] }.
  */
 export async function dailyCheck({ dir, today, now, todo, issues, owner, site = '', log = () => {} }) {
-  const { state, unreadable } = await loadRecords(dir);
-  const ledger = await loadLedger(dir);
-  const out = { written: [], asked: null, trouble: null, skipped: null };
+  await stopIfNewer(dir);
+  const cars = await loadCars(dir);
+  const many = cars.length > 1;
+  const out = { written: [], asked: null, trouble: null, skipped: null, cars: cars.map((c) => ({ id: c.id, name: c.name, written: [], asked: null, trouble: null })) };
+  const about = (car) => out.cars.find((c) => c.id === car.id);
   const quietly = async (what, run) => { try { return await run(); } catch (err) { log(what + ': ' + String((err && err.message) || err)); return undefined; } };
 
-  if (!kept(state).length && !state.readings.length && !unreadable.length) {
-    out.skipped = 'There are no records yet.';
-  } else {
-    let problem = null;
-    try {
-      if (unreadable.length) throw new A.Trouble('A file in the records could not be read (' + unreadable.slice(0, 3).join(', ') + '), so what is due cannot be worked out safely. Open the Car app and look at Settings, Sync.', true);
-      const done = await writeTodos({ alerts: A.alertsNow(state, today), ledger, todo, today, now });
-      for (const { fresh, ...entry } of done) {
-        ledger.todos.push(entry);
-        if (fresh) out.written.push(entry.title);
-      }
-    } catch (err) { problem = asTrouble(err); }
+  // A car nothing is known about yet is left alone.
+  const live = cars.filter((c) => kept(c.state).length || c.state.readings.length || c.unreadable.length);
+  if (!live.length) out.skipped = 'There are no records yet.';
 
-    // Tell the owner once when the to-dos are not getting through, and once more when they are again.
-    if (problem) {
-      out.trouble = problem.message;
-      const same = !!ledger.failing && ledger.failing.what === problem.message;
-      ledger.failing = { what: problem.message, since: ledger.failing ? ledger.failing.since : today, checks: same ? ledger.failing.checks + 1 : 1, issue: ledger.failing ? ledger.failing.issue : null };
-      if (ledger.failing.issue == null && (problem.sure || ledger.failing.checks >= 2)) {
-        const mail = A.troubleEmail({ owner, what: problem.message });
-        const number = await quietly('The owner could not be told', async () => (await issues.find(mail.title)) || issues.open(mail));
-        if (number) ledger.failing.issue = number;
-      }
-    } else if (ledger.failing) {
-      const number = ledger.failing.issue;
-      if (number != null) await quietly('The note about the trouble could not be closed', async () => { await issues.comment(number, 'Car to-dos are being written again.'); await issues.close(number); });
-      ledger.failing = null;
+  // What each car owes. All of it is added to ToDo's file in one go.
+  const problems = new Map();
+  const alerts = [];
+  for (const car of live) {
+    if (car.unreadable.length) {
+      problems.set(car, new A.Trouble((many ? car.name + ': ' : '') + 'A file in the records could not be read (' + car.unreadable.slice(0, 3).join(', ') + '), so what is due cannot be worked out safely. Open the Car app and look at Settings, Sync.', true));
+    } else alerts.push(...A.alertsNow(car.state, today, { car: car.id, name: many ? car.name : '' }));
+  }
+  const isNew = (a) => !cars.find((c) => c.id === a.car).ledger.todos.some((t) => t.key === a.key);
+  try {
+    const done = await writeTodos({ alerts, ledger: { todos: cars.flatMap((c) => c.ledger.todos) }, todo, today, now });
+    for (const { fresh, car: id, ...entry } of done) {
+      const car = cars.find((c) => c.id === id);
+      car.ledger.todos.push(entry);
+      if (fresh) { out.written.push(entry.title); about(car).written.push(entry.title); }
     }
-
-    // The odometer email, once a month, and never on records that could not all be read.
-    const owedNow = unreadable.length ? null : A.odometerOwed(state, today, ledger);
-    if (owedNow) {
-      const mail = A.odometerEmail({ owner, site, owed: owedNow });
-      const number = await quietly('The odometer email could not be sent', async () => (await issues.find(mail.title, 'all')) || issues.open(mail));
-      if (number) { ledger.asked[owedNow.month] = { on: today, issue: number }; out.asked = owedNow.month; }
-    }
+  } catch (err) {
+    // Whatever stopped the writing stands in the way of every car that had a to-do to write.
+    const problem = asTrouble(err);
+    for (const car of live) if (!problems.has(car) && alerts.some((a) => a.car === car.id && isNew(a))) problems.set(car, problem);
   }
 
-  ledger.checked = today;
-  ledger.at = now;
-  await writeLedger(dir, ledger);
+  // Each car's own file says how its to-dos are going, for the app to show.
+  const over = new Set();
+  for (const car of live) {
+    const problem = problems.get(car);
+    const was = car.ledger.failing;
+    if (problem) {
+      const same = !!was && was.what === problem.message;
+      car.ledger.failing = { what: problem.message, since: was ? was.since : today, checks: same ? was.checks + 1 : 1, issue: was ? was.issue : null };
+      about(car).trouble = problem.message;
+    } else if (was) {
+      if (was.issue != null) over.add(was.issue);
+      car.ledger.failing = null;
+    }
+  }
+  const failing = live.filter((c) => c.ledger.failing);
+  if (failing.length) out.trouble = [...new Set(failing.map((c) => c.ledger.failing.what))].join('\n\n');
+
+  // Tell the owner once when the to-dos are not getting through, in one place for every car, and
+  // once more when they are again.
+  const untold = failing.filter((c) => c.ledger.failing.issue == null && (problems.get(c).sure || c.ledger.failing.checks >= 2));
+  if (untold.length) {
+    const what = [...new Set(untold.map((c) => c.ledger.failing.what))].join('\n\n');
+    const open = failing.map((c) => c.ledger.failing.issue).find((n) => n != null);
+    const mail = A.troubleEmail({ owner, what });
+    const number = await quietly('The owner could not be told', async () => {
+      if (open == null) return (await issues.find(mail.title)) || issues.open(mail);
+      await issues.comment(open, what);
+      return open;
+    });
+    if (number) for (const car of untold) car.ledger.failing.issue = number;
+  }
+  for (const number of over) {
+    if (failing.some((c) => c.ledger.failing.issue === number)) continue;      // another car's to-dos are still held up
+    await quietly('The note about the trouble could not be closed', async () => { await issues.comment(number, 'Car to-dos are being written again.'); await issues.close(number); });
+  }
+
+  // The odometer email, once a month for each car, and never on records that could not all be read.
+  const taken = new Set(cars.flatMap((c) => Object.values(c.ledger.asked).map((a) => a && a.issue).filter((n) => n != null)));
+  for (const car of live) {
+    const owedNow = car.unreadable.length ? null : A.odometerOwed(car.state, today, car.ledger);
+    if (!owedNow) continue;
+    const mail = A.odometerEmail({ owner, site, owed: owedNow, name: many ? car.name : '' });
+    const number = await quietly('The odometer email could not be sent', async () => {
+      const found = await issues.find(mail.title, 'all');
+      return found && !taken.has(found) ? found : issues.open(mail);      // an email that is another car's is never shared
+    });
+    if (!number) continue;
+    car.ledger.asked[owedNow.month] = { on: today, issue: number };
+    taken.add(number);
+    out.asked = owedNow.month;
+    about(car).asked = owedNow.month;
+  }
+
+  for (const car of cars) {
+    car.ledger.checked = today;
+    car.ledger.at = now;
+    await writeLedger(car.dir, car.ledger);
+  }
   return out;
 }
 
@@ -255,9 +327,28 @@ export async function testEmail({ dir, today, issues, owner, site = '' }) {
 // ---------- a reply to the odometer email ----------
 
 /**
+ * Which car an odometer email was about: { id, dir, many }, or null when that cannot be told.
+ * Each car's own alerts.json lists the emails that asked about it, by the number of the issue. An
+ * email that is in none of them is the first car's when its title names no car, as every email
+ * did while there was one car. One that names a car and is in no file is nobody's: its car was
+ * removed, and a reading must never land in another car on a guess.
+ */
+async function carAskedAbout(root, { issue, title, test }) {
+  await stopIfNewer(root);
+  const cars = (await carFolders(root)).map((car, i, all) => ({ ...car, many: all.length > 1 }));
+  if (test) return cars[0];
+  const number = Number(issue);
+  for (const car of cars) {
+    if (Object.values((await loadLedger(car.dir)).asked).some((a) => a && a.issue === number)) return car;
+  }
+  return A.isNamedTitle(title) ? null : cars[0];
+}
+
+/**
  * Reads the owner's reply. `commit` records what changed in `dir` and sends it; it throws when it
  * cannot. The reply itself is removed afterwards, so that nothing but the number is kept: an email
- * reply can carry a signature or the quoted message.
+ * reply can carry a signature or the quoted message. The reading goes to the car the email asked
+ * about, and to no car when that cannot be told.
  * Returns { miles, saved, answer }.
  */
 export async function readReply({ dir, text, commentId, issue, title, today, now, issues, commit, log = () => {} }) {
@@ -267,11 +358,15 @@ export async function readReply({ dir, text, commentId, issue, title, today, now
   let answer;
   let saved = false;
   let close = false;
+  const car = miles == null ? null : await carAskedAbout(dir, { issue, title, test });
   if (miles == null) {
     answer = 'The first line of your reply was not one number on its own, so nothing was saved.' + typeIt;
+  } else if (!car) {
+    answer = 'This email could not be matched to a car in your records, so nothing was saved. The car may have been removed since. If it is still there, type the reading in the app.';
   } else {
-    const { state, unreadable } = await loadRecords(dir);
+    const { state, unreadable } = await loadRecords(car.dir);
     const got = A.replyReading(state, miles, today, now);
+    const name = car.many ? nameOf(state) : '';
     if (unreadable.includes(READINGS) || unreadable.includes(DELETED)) {
       answer = 'The readings in your records could not be read just now, so nothing was saved. Type it in the app.';
     } else if (!got.ok) {
@@ -281,12 +376,12 @@ export async function readReply({ dir, text, commentId, issue, title, today, now
       close = true;
     } else {
       try {
-        await writeFile(path.join(dir, READINGS), serializeReadings(got.state.readings));
-        await writeFile(path.join(dir, DELETED), serializeDeleted(got.state.deleted));
-        await commit('Car check: an odometer reading from a reply');
+        await writeFile(path.join(car.dir, READINGS), serializeReadings(got.state.readings));
+        await writeFile(path.join(car.dir, DELETED), serializeDeleted(got.state.deleted));
+        await commit('Car check: an odometer reading from a reply' + (name ? ` (${name})` : ''));
         saved = true;
         close = true;
-        answer = `Saved: ${n0(miles)} mi on ${mdy(today)}. The app shows it the next time it syncs.`;
+        answer = `Saved${name ? ' for ' + name : ''}: ${n0(miles)} mi on ${mdy(today)}. The app shows it the next time it syncs.`;
       } catch (err) {
         log('The reading could not be saved: ' + String((err && err.message) || err));
         answer = 'The reading could not be saved just now.' + typeIt;

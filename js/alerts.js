@@ -1,5 +1,7 @@
 // The daily check's rules: which Car to-dos are owed and what each one says, whether the odometer
 // email is owed, and what a reply to it means. Pure: records in, answers out.
+// Every rule here is about one car. The robot asks them of each car in turn, and gives the car's
+// name only when there is more than one, so that with one car nothing reads differently.
 // robots/daily-check.mjs does the fetching and the writing. The app reads the check's own file
 // (alerts.json in the private repository) to show how it is going, and never writes it.
 
@@ -21,6 +23,13 @@ export const TROUBLE_TITLE = 'Car: to-dos are not getting through';
 
 const n0 = (n) => Math.round(n).toLocaleString('en-US');
 const flat = (date) => date.replace(/-/g, '');
+
+/**
+ * The key of an alert, which fixes its to-do's id in ToDo. The first car's keys are as they were
+ * when the app knew one car, so nothing of its is ever written twice. Another car's end in its
+ * id: a key that ends "-soon" or "-due" can never equal one that ends in a car's id.
+ */
+export const alertKey = (item, cycle, kind, car = '') => `${item}-${cycle}-${kind}` + (car ? '-' + car : '');
 
 // ---------- Car to-dos ----------
 
@@ -59,7 +68,7 @@ function lastLine(item, status) {
   return `Last done ${when}${more.length ? ` (${more.join(', ')})` : ''}.`;
 }
 
-function alertFor(state, item, status, today, odo) {
+function alertFor(state, item, status, today, odo, { car, name }) {
   const kind = status.state;       // 'soon' or 'due'
   const cycle = cycleOf(status);
   const lines = [dueLine(status)];
@@ -69,27 +78,30 @@ function alertFor(state, item, status, today, odo) {
   if (bought) lines.push(`Bought ${D.my(bought.date)}, not fitted yet.`);
   if (item.where === 'costco') lines.push('At Costco.');
   if (item.where === 'self') lines.push('One you do yourself.');
-  lines.push('When it is done, log it in the Car app. Ticking this off does not log it.');
+  lines.push(`When it is done, log it in the Car app${name ? ', under ' + name : ''}. Ticking this off does not log it.`);
 
-  let title = `Car: ${item.name}, due now`;
+  const what = name ? `Car: ${name} · ${item.name}` : `Car: ${item.name}`;
+  let title = `${what}, due now`;
   let date = status.when && status.when <= today ? status.when : today;
   if (kind === 'soon') {
     date = status.when || null;
-    title = `Car: ${item.name}, due ` + (status.when ? (status.by === 'miles' ? 'about ' : '') + D.near(status.when, today) : `at ${n0(status.dueMiles)} mi`);
+    title = `${what}, due ` + (status.when ? (status.by === 'miles' ? 'about ' : '') + D.near(status.when, today) : `at ${n0(status.dueMiles)} mi`);
   }
-  return { key: `${item.id}-${cycle}-${kind}`, item: item.id, kind, cycle, title, note: lines.filter(Boolean).join('\n'), date };
+  return { key: alertKey(item.id, cycle, kind, car), car, item: item.id, kind, cycle, title, note: lines.filter(Boolean).join('\n'), date };
 }
 
 /**
- * Every alert the car owes today: one for each item that is inside its lead time ('soon') or due.
- * Each is { key, item, kind, cycle, title, note, date }, where `date` is the day the service is
- * due. Visits nobody has checked yet count for nothing, as everywhere else.
+ * Every alert a car owes today: one for each item that is inside its lead time ('soon') or due.
+ * Each is { key, car, item, kind, cycle, title, note, date }, where `date` is the day the service
+ * is due. Visits nobody has checked yet count for nothing, as everywhere else.
+ *   car    the car's id: '' for the first car, whose keys are as they always were
+ *   name   the car's name, given only when there is more than one car; it then goes in the title
  */
-export function alertsNow(state, today) {
+export function alertsNow(state, today, { car = '', name = '' } = {}) {
   const odo = M.odometer(state, today);
   const out = [];
   for (const { item, status } of M.scheduled(state, today)) {
-    if (status.state === 'due' || status.state === 'soon') out.push(alertFor(state, item, status, today, odo));
+    if (status.state === 'due' || status.state === 'soon') out.push(alertFor(state, item, status, today, odo, { car, name }));
   }
   return out;
 }
@@ -102,7 +114,7 @@ export function alertsNow(state, today) {
 export function owed(alerts, ledger, todo) {
   const written = new Set((ledger.todos || []).map((t) => t.key));
   const open = (key) => ((todo && todo.tasks) || []).some((t) => t && t.id === TASK_PREFIX + key && !t.completed);
-  return alerts.filter((a) => !written.has(a.key) && !(a.kind === 'due' && open(`${a.item}-${a.cycle}-soon`)));
+  return alerts.filter((a) => !written.has(a.key) && !(a.kind === 'due' && open(alertKey(a.item, a.cycle, 'soon', a.car))));
 }
 
 /** An alert as the to-do the feed writes: with its reminder, the morning after `today`. */
@@ -157,18 +169,26 @@ export function odometerOwed(state, today, ledger) {
   return { month, before, last: all[all.length - 1] };
 }
 
-/** The email, as the issue GitHub turns into one. `owner` is the account to tell; `site` is the app's address. */
-export function odometerEmail({ owner, site, owed: o, test = false }) {
-  const title = `${ODOMETER_TITLE} check, ${D.monthLong(o.month + '-01')} ${o.month.slice(0, 4)}${test ? ' (test)' : ''}`;
+/** What goes between the title's opening words and its month when the email is about one car of several. */
+const NAMED = ' check for ';
+
+/**
+ * The email, as the issue GitHub turns into one. `owner` is the account to tell; `site` is the
+ * app's address. `name` is the car's name, given only when there is more than one car: each car
+ * is then asked about in an email of its own, with its name in the title.
+ */
+export function odometerEmail({ owner, site, owed: o, test = false, name = '' }) {
+  const title = `${ODOMETER_TITLE}${name ? NAMED + name : ' check'}, ${D.monthLong(o.month + '-01')} ${o.month.slice(0, 4)}${test ? ' (test)' : ''}`;
+  const open = name ? `Open the app, change to ${name}, and tap the big number` : 'Open the app and tap the big number';
   const lines = [
-    `@${owner} ` + (test ? 'This is a test of the odometer email from your car records.' : `No odometer reading was typed into the Car app in ${D.monthLong(o.before)}.`),
+    `@${owner} ` + (test ? 'This is a test of the odometer email from your car records.' : `No odometer reading was typed into the Car app${name ? ' for ' + name : ''} in ${D.monthLong(o.before)}.`),
     '',
-    'What does the odometer read today?',
+    name ? `What does the odometer of ${name} read today?` : 'What does the odometer read today?',
     '',
-    site ? `- Open the app and tap the big number: ${site}` : '- Open the app and tap the big number.',
+    site ? `- ${open}: ${site}` : `- ${open}.`,
     '- Or reply to this email with only the number.',
   ];
-  if (o.last) lines.push('', `The last reading the app has is ${n0(o.last.miles)} mi on ${D.mdy(o.last.date)}.`);
+  if (o.last) lines.push('', `The last reading the app has${name ? ' for ' + name : ''} is ${n0(o.last.miles)} mi on ${D.mdy(o.last.date)}.`);
   lines.push('', test
     ? 'Because this is a test, a reply is read and answered but nothing is saved.'
     : 'A reply is saved as a reading. It does not count as one typed in the app, so a month answered only by email is asked again.');
@@ -177,6 +197,8 @@ export function odometerEmail({ owner, site, owed: o, test = false }) {
 
 /** Whether an issue's title marks it as a test of the odometer email. */
 export const isTestTitle = (title) => /\(test\)\s*$/.test(String(title || ''));
+/** Whether an issue's title is of an email about one car of several: it then carries that car's name. */
+export const isNamedTitle = (title) => String(title || '').startsWith(ODOMETER_TITLE + NAMED);
 
 /**
  * The mileage in a reply: the first line that says anything must hold one number and nothing that

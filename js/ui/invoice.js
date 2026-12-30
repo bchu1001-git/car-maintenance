@@ -13,8 +13,8 @@ import { alreadyLogged } from '../invoice.js';
 import { itemName } from '../items.js';
 import { keptPicture, MAX_PAGES } from '../sync/files.js';
 import { pagesFrom, turned, cutPicture, keptParts, anyCut, drawPart, drawJoin, JOIN, toBase64, isPdf, NoReader } from '../pages.js';
-import { status, syncNow, invoicesNow, readerReady, robotsCover, sendInvoice, askAbout, loadPicture, ago } from '../sync/auto.js';
-import { KEY_PAGE, SECRET_NAME, READER_FILE, appName, workflowText, setupLinks } from '../reader-setup.js';
+import { status, syncNow, invoicesNow, readerReady, readerStarts, readerCovers, sendInvoice, askAbout, loadPicture, ago } from '../sync/auto.js';
+import { KEY_PAGE, SECRET_NAME, READER_FILE, FIRST_PATH, FOLDERS_PATH, appName, workflowText, setupLinks } from '../reader-setup.js';
 import { back, n0, jobNames } from './parts.js';
 import { show, confirmSheet } from './sheets.js';
 import { edit } from './edit.js';
@@ -175,21 +175,30 @@ export function invoice(ctx, way = INVOICE) {
         h('div', { class: 'actions' }, h('a', { class: 'btn main', href: '#/settings' }, 'Open Settings'))));
     return root;
   }
-  if (!robotsCover()) {
-    // Until the reader is taught about the other cars' folders, it reads for the first car only.
-    root.append(back('Back', way.home), h('h1', null, way.title),
-      h('div', { class: 'panel' },
-        h('div', { class: 'kicker' }, 'Not for this car yet'),
-        h('p', { class: 'note' }, `For now, pictures are read for ${store.stateOf(store.FIRST).car.name} only. Reading for your other cars comes with the next version of the app. Until then, type it in.`),
-        h('div', { class: 'actions' }, h('a', { class: 'btn main', href: way.home }, 'Back'))));
-    return root;
-  }
   if (!readerReady()) {
     root.append(back('Back', way.home), h('h1', null, way.title),
       h('div', { class: 'panel' },
         h('div', { class: 'kicker' }, 'Set up the reader first'),
         h('p', { class: 'note' }, way.setup),
         h('div', { class: 'actions' }, h('a', { class: 'btn main', href: '#/reader' }, 'Show me the steps'))));
+    return root;
+  }
+  if (!readerCovers()) {
+    // A picture sent now would wait on GitHub with nothing to read it, so it is not taken.
+    const starts = readerStarts();
+    const mine = ctx.state.car.name;
+    const steps = h('a', { class: 'btn main', href: '#/reader' }, starts === 'crooked' ? 'Show me how' : 'Show me the change');
+    const look = h('button', { class: 'btn main', type: 'button', onclick: async () => { look.disabled = true; look.textContent = 'Checking…'; await syncNow(); ctx.redraw(); } }, 'Check now');
+    const [title, words, action] = starts === 'crooked'
+      ? ['The reader’s file needs fixing', 'The reader’s file in your private repository was changed in a way GitHub cannot read, so no picture is being read, for any car. Settings, Reading invoices shows how to put it right. Until then, type it in.', steps]
+      : starts === 'first'
+        ? ['One change on GitHub first', `The reader was set up when the app held one car, so it only starts for pictures of ${store.stateOf(store.FIRST).car.name}. One change to its file, done once, lets it read for ${mine} and every other car. Until then, type it in.`, steps]
+        : ['Not checked yet', `The app has not yet looked at whether the reader starts for pictures of ${mine}. It finds out when it next syncs.`, look];
+    root.append(back('Back', way.home), h('h1', null, way.title),
+      h('div', { class: starts === 'crooked' ? 'panel due' : 'panel' },
+        h('div', { class: 'kicker' }, title),
+        h('p', { class: 'note' }, words),
+        h('div', { class: 'actions' }, action)));
     return root;
   }
   if (!work || work.way !== way.key) work = { way: way.key, pages: [], at: 0, step: 'pick', shop: '', kind: 'photo' };
@@ -707,14 +716,39 @@ export function readerSetup(ctx) {
   const copy = (text, label) => button(label, async () => {
     try { await navigator.clipboard.writeText(text); ctx.toast('Copied.'); } catch { ctx.toast('It could not be copied. Select the text and copy it by hand.'); }
   });
+  // The file as it was for one car reads for the first car only. One more line makes it read for
+  // every car; added out of line, it stops the reader altogether. Either is put right the same way.
+  const starts = readerReady() ? readerStarts() : 'unknown';
+  const firstName = store.stateOf(store.FIRST).car.name;
+  const several = ctx.cars.length > 1;
+  const change = starts !== 'first' && starts !== 'crooked' ? null : h('div', { class: starts === 'crooked' ? 'panel due' : 'panel soon' },
+    h('div', { class: 'kicker' }, starts === 'crooked' ? 'The reader’s file needs fixing' : 'One change, for more than one car'),
+    h('p', { class: 'note' }, starts === 'crooked'
+      ? 'The line for your other cars is in the reader’s file, but it does not start in the same column as the line above it. GitHub cannot read a file like that, so no picture is being read, for any car. Replacing the file’s text puts it right.'
+      : `The reader’s file in your private repository was added when the app held one car. It reads for ${firstName} ${several ? 'only' : 'as it always has'}. With its text replaced once, it reads for ${several ? 'every car' : 'any car you add as well'}.`),
+    h('p', { class: 'note' }, '1. Press Copy the file’s text.'),
+    h('p', { class: 'note' }, '2. Press Open the file to edit. GitHub shows the file’s text in a large box.'),
+    h('p', { class: 'note' }, '3. Select everything in that box and paste over it.'),
+    h('p', { class: 'note' }, '4. Choose Commit changes, then Commit changes again in the box that appears.'),
+    h('p', { class: 'note' }, '5. Come back here and press Check again, at the bottom of this screen.'),
+    h('div', { class: 'actions' }, copy(file, 'Copy the file’s text'), out(links.edit, 'Open the file to edit'), copy(links.edit, 'Copy the link')),
+    h('p', { class: 'foot' }, 'By hand: open the repository on GitHub, open the folder .github, then workflows, then read-invoice.yml, and press the pencil. The new text differs from the old by one line, ', h('b', null, `- '${FOLDERS_PATH}'`), ', right under ', h('b', null, `- '${FIRST_PATH}'`), ' and starting in the same column.'));
+
   // The answer is given here, beside the button, because the panel at the top is a long way up.
   const looked = justLooked;
   justLooked = null;
+  const now = looked ? 'Looked just now: the' : 'The';
   const answer = looked && !looked.ok
     ? ['Could not check', (looked.message || 'GitHub could not be reached.') + ' Nothing has changed.']
-    : readerReady()
-      ? ['Ready', 'The reader’s file is in your private repository. Use the + button and choose Read an invoice.']
-      : ['Not set up yet', (looked ? 'Looked just now: there' : 'There') + ' is no file named ' + READER_FILE + ' in your private repository. If you have added it, check its name and its folder against step 3.'];
+    : !readerReady()
+      ? ['Not set up yet', (looked ? 'Looked just now: there' : 'There') + ' is no file named ' + READER_FILE + ' in your private repository. If you have added it, check its name and its folder against step 3.']
+      : starts === 'crooked'
+        ? ['Needs fixing', `${now} reader’s file is in your private repository, but GitHub cannot read it as it is. The top of this screen shows how to put it right.`]
+        : starts === 'first'
+          ? [`Ready for ${firstName}`, `${now} reader’s file is in your private repository as it was for one car. The top of this screen shows the one change that makes it read for every car.`]
+          : starts === 'every'
+            ? ['Ready', `${now} reader’s file is in your private repository, and it starts for every car. Use the + button and choose Read an invoice.`]
+            : ['Ready', 'The reader’s file is in your private repository. Use the + button and choose Read an invoice.'];
   const checking = h('div', { role: 'status' }, h('div', { class: 'kicker' }, answer[0]), h('p', { class: 'note' }, answer[1]));
   const again = button('Check again', async () => {
     checking.replaceChildren(h('p', { class: 'note' }, 'Checking…'));
@@ -724,8 +758,9 @@ export function readerSetup(ctx) {
   }, 'btn main');
 
   return h('div', null, head,
-    readerReady()
-      ? h('div', { class: 'panel' }, h('div', { class: 'kicker' }, 'Ready'), h('p', { class: 'note' }, 'The reader is set up in your private repository. Use the + button and choose Read an invoice. The steps below are only needed again if something is changed there.'))
+    change,
+    starts === 'crooked' ? null : readerReady()
+      ? h('div', { class: 'panel' }, h('div', { class: 'kicker' }, starts === 'first' ? `Ready for ${firstName}` : 'Ready'), h('p', { class: 'note' }, 'The reader is set up in your private repository. Use the + button and choose Read an invoice. The steps below are only needed again if something is changed there.'))
       : h('p', { class: 'sub' }, 'Three things, done once. After that every device that syncs can send invoices.'),
     sent,
     h('div', { class: 'panel soon' },
