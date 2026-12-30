@@ -4,11 +4,13 @@
 //
 // The records ("state") look like this:
 //   { v: 1,
-//     car: { name, inService: 'YYYY-MM-DD', inServiceMiles, bought: { date, miles }, rules: { [item id]: rule | { off: true } } },
+//     car: { name, inService: 'YYYY-MM-DD', inServiceMiles, bought: { date, miles }, rules: { [item id]: rule | { off: true } },
+//            fuel?: { tank, city, highway, combined } },      only where they differ from the usual ones in fuel.js
 //     visits: [ { id, date, approx?: 'month', miles: number | null, milesApprox?: true, shop, owned?: false,
 //                 jobs: [ { item, only?: 'bought' | 'checked' | 'part', note?, amount?: cents, lines?: [ { kind, part, text, qty, each, amount } ] } ],
 //                 fees?: cents, tax?: cents, costPending?: true, note?, source, updated } ],
 //     readings: [ { id, date, miles, from } ],      odometer readings typed in, apart from visits
+//     fillups: [ { id, date, miles, gallons, paid: cents, station, partial?, missed?, updated } ],   see fuel.js
 //     itemNotes: { [item id]: text },
 //     deleted: [ { kind, id, at } ] }
 // Money is whole cents. A job marked `only` was not the whole service (the part was only bought, the
@@ -39,6 +41,8 @@ export function readings(state) {
     if (typeof v.miles === 'number' && !v.milesApprox && v.approx !== 'month') out.push({ date: v.date, miles: v.miles, from: 'visit' });
   }
   for (const r of state.readings || []) out.push({ date: r.date, miles: r.miles, from: r.from || 'app' });
+  // The odometer typed at the pump is a reading like any other.
+  for (const f of state.fillups || []) out.push({ date: f.date, miles: f.miles, from: 'fuel' });
   out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.miles - b.miles));
   return out;
 }

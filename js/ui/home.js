@@ -9,6 +9,7 @@ import { itemRow, n0, back } from './parts.js';
 import { syncNote } from './sync.js';
 import { invoiceNote } from './invoice.js';
 import { versionsNote } from './versions.js';
+import { fuelChip } from './fuel.js';
 
 export function home(ctx) {
   const { state, today } = ctx;
@@ -21,7 +22,9 @@ export function home(ctx) {
       h('span', { class: 'od' }, odo.last ? n0(odo.last.miles) : 'No miles yet'),
       odo.last ? h('span', { class: 'od-unit' }, `mi · ${D.near(odo.last.date, today)}`) : null,
       h('span', { class: 'od-guess' }, !odo.last ? 'Set the odometer' : odo.miles > odo.last.miles ? `About ${n0(odo.miles)} today · Update` : 'Update')),
-    h('a', { class: 'car', href: '#/settings', 'aria-label': `${state.car.name}: settings` }, state.car.name, icon('sliders')));
+    h('div', { class: 'top-side' },
+      h('a', { class: 'car', href: '#/settings', 'aria-label': `${state.car.name}: settings` }, state.car.name, icon('sliders')),
+      fuelChip(ctx)));
 
   const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'What to show' },
     h('button', { type: 'button', 'aria-pressed': String(view === 'next'), onclick: pick('next') }, 'Next visits'),

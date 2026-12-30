@@ -21,7 +21,7 @@
 import { readFile, writeFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { CAR, READINGS, DELETED, visitIdOf, readCar, readVisit, readReadings, readDeleted, serializeReadings, serializeDeleted } from '../js/sync/files.js';
+import { CAR, READINGS, DELETED, FILLUPS, visitIdOf, readCar, readVisit, readReadings, readDeleted, readFillups, serializeReadings, serializeDeleted } from '../js/sync/files.js';
 import { emptyState } from '../js/ops.js';
 import { kept, readings } from '../js/model.js';
 import { todayIn, mdy } from '../js/dates.js';
@@ -53,7 +53,8 @@ export async function loadRecords(dir) {
     const visit = readVisit(await text('visits/' + name), id);
     if (visit) state.visits.push(visit); else unreadable.push('visits/' + name);
   }
-  for (const [file, read, key] of [[READINGS, readReadings, 'readings'], [DELETED, readDeleted, 'deleted']]) {
+  // The odometer typed with a fill-up counts as mileage typed in the app, so the fill-ups are read too.
+  for (const [file, read, key] of [[READINGS, readReadings, 'readings'], [DELETED, readDeleted, 'deleted'], [FILLUPS, readFillups, 'fillups']]) {
     const source = await text(file);
     if (source == null) continue;
     const got = read(source);

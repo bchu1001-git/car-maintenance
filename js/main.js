@@ -17,6 +17,7 @@ import { add, invoice, check, readerSetup } from './ui/invoice.js';
 import { checkSetup } from './ui/alerts.js';
 import { loadACopy } from './ui/copy.js';
 import { versions } from './ui/versions.js';
+import { fuel, fillupEdit, fuelDirty, startFillup } from './ui/fuel.js';
 import { startAutoSync, onStatus, status, settled, invoicesNow, readerReady, checkReady, checkNotes, clashesNow } from './sync/auto.js';
 
 // On this Mac the app is served by scripts/dev-server.mjs, which can hand it the records kept in a folder.
@@ -32,6 +33,8 @@ const ROUTES = [
   [/^\/visit\/([a-z0-9]+)$/, visit, 'log'],
   [/^\/costs$/, costs, 'costs'],
   [/^\/costs\/(\d{4})$/, costYear, 'costs'],
+  [/^\/fuel$/, fuel, 'fuel'],
+  [/^\/fuel\/(f[a-z0-9]+)$/, fillupEdit, 'fuel', true],
   [/^\/add$/, add, 'add'],
   [/^\/add\/hand$/, edit, 'add', true],
   [/^\/invoice$/, invoice, 'add', true],
@@ -58,7 +61,7 @@ const view = h('main', { id: 'view' });
 const tab = (name, href, label) => h('a', { class: 'tab', href, 'data-tab': name }, icon(name), label);
 const tabs = h('nav', { class: 'tabs', 'aria-label': 'Sections' },
   h('div', { class: 'brand' }, 'Car'),
-  tab('home', '#/', 'Home'), tab('log', '#/log', 'Log'), tab('costs', '#/costs', 'Costs'),
+  tab('home', '#/', 'Home'), tab('log', '#/log', 'Log'), tab('costs', '#/costs', 'Costs'), tab('fuel', '#/fuel', 'Fuel'),
   h('a', { class: 'tab-add', href: '#/add', 'data-tab': 'add', 'aria-label': 'Add a visit' }, icon('plus'), h('span', null, 'Add a visit')));
 
 let toastTimer = 0;
@@ -81,7 +84,7 @@ function keepOffline() {
   const testing = new URLSearchParams(location.search).has('sw');
   if (!('serviceWorker' in navigator) || (location.protocol !== 'https:' && !testing)) return;
   const hadOne = !!navigator.serviceWorker.controller;
-  const busy = () => route().form || anyOpen();          // something typed, or a page being cut, would be lost
+  const busy = () => route().form || anyOpen() || fuelDirty();   // something typed, or a page being cut, would be lost
   let ready = false;                                      // a newer version has arrived; this page is still the old one
   let seen = Date.now();                                  // when the app last came into view
 
@@ -141,6 +144,8 @@ function ctx() {
       else location.hash = hash;
     },
     askOdometer: () => odometerSheet(ctx()),
+    // From the odometer question to the fill-up form, with the number that was typed.
+    fillUp: (miles) => { const c = ctx(); startFillup(c, miles); c.go('#/fuel'); },
     markDone: (id) => doneSheet(ctx(), id),
     editRule: (id) => ruleSheet(ctx(), id),
   };
@@ -164,7 +169,7 @@ function draw() {
 function maybeAsk() {
   const s = store.get();
   if (!s.visits.length && !s.readings.length) return;
-  if (route().form || anyOpen()) return;
+  if (route().form || anyOpen() || fuelDirty()) return;
   const today = D.today();
   if (M.readings(s).some((r) => r.date === today)) return;
   odometerSheet(ctx(), { asked: true });
@@ -186,7 +191,9 @@ async function start() {
   app.replaceChildren(tabs, h('div', { class: 'shell' }, view));
   draw();
   window.addEventListener('hashchange', draw);
-  store.onChange(() => { if (!route().form) draw(); });
+  // The Fuel tab has a form at its top: a sync that lands while it is being typed in must not move the cursor.
+  const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+  store.onChange(() => { if (!route().form && !(route().path === '/fuel' && typing())) draw(); });
 
   // Home says so when a sync has failed, and stops saying so when one works. The screens that show
   // invoices on their way are redrawn when one of them moves on.
@@ -194,7 +201,6 @@ async function start() {
   // The screen about the daily check is redrawn when a sync learns something new about it, unless
   // something is being typed there.
   const check = () => JSON.stringify([checkReady(), checkNotes()]);
-  const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
   let failing = false;
   let sent = invoices();
   let checked = check();
@@ -214,7 +220,7 @@ async function start() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); return; }
     const away = hiddenAt ? Date.now() - hiddenAt : 0;
-    if (!route().form && !anyOpen()) draw();          // the day may have changed
+    if (!route().form && !anyOpen() && !(route().path === '/fuel' && typing())) draw();          // the day may have changed
     if (away >= ASK_AFTER_MS) settled(4000).then(maybeAsk);
   });
   // A reading typed on another device today should arrive before the app asks for one here.

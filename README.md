@@ -5,6 +5,9 @@ A small web app that tracks one car's maintenance: what was done, what it cost, 
 - **Home** shows what is due and what is coming up, by miles or by date, whichever comes first.
 - **Log** holds every visit, with each job and its line items.
 - **Costs** adds it up by year and by item, and saves a spreadsheet file.
+- **Fuel** takes each fill-up (odometer, gallons, total paid, station) and shows miles per gallon
+  tank by tank, a chart over the last months or years, what the fuel costs a mile, what was spent,
+  and the price by station. A fill-up's odometer also counts as a reading for what is due.
 - **Rules** for when each item is due can be changed per car.
 - **Invoices:** hand it the shop's PDF or pictures of each page, cut out the parts that are
   personal (as many as there are), and it is read into a visit for you to check. Only the cut

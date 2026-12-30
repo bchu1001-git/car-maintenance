@@ -1,6 +1,7 @@
 # Car
 
 A small web app that tracks one car's maintenance: what was done, what it cost, and what is coming due.
+It also keeps the fill-ups and works out miles per gallon and what the fuel costs.
 No build step and no dependencies: plain HTML, CSS and JavaScript modules.
 
 This folder holds the code only. It must never hold anyone's records, names, keys or invoices.
@@ -48,6 +49,9 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
 - `js/items.js`: the 38 items and Other, and the rule for the 11 that raise an alert.
 - `js/model.js`: the rules. Pace, today's odometer guess, when each item is due, the two views of Home.
 - `js/costs.js`: money (whole cents), totals by year and item, the spreadsheet file.
+- `js/fuel.js`: fuel. Miles per gallon one tank at a time, the sums the Fuel tab shows, price by
+  station, the points and the scale of the chart, the questions asked before a fill-up is saved,
+  the fuel spreadsheet file, and the car's usual tank size and rating (`USUAL`). Pure.
 - `js/ops.js`: every change to the records, as a pure function (records in, new records out).
 - `js/dates.js`: dates as `YYYY-MM-DD` text. Only `today()` reads the clock.
 - `js/store.js`: the records on this device (IndexedDB), the sync settings, the invoices waiting to
@@ -86,13 +90,15 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   `alerts.js` is the screen "To-dos and the email": the check's setup steps and what it last did.
   `copy.js` is "Load a saved copy". `versions.js` is "Two versions of a visit", and the line on
   Home that leads to it.
+  `fuel.js` is the Fuel tab (the form, the numbers, the chart, the list), the screen that changes
+  one fill-up, the miles per gallon chip on Home and the fuel block on Costs.
 - `docs/setup.md`: putting the app online, click by click. `docs/upkeep.md`: looking after it
   afterwards (the keys, another Mac, a new phone, what to do when something outside changes).
 
 ## Rules to keep
 
-- `model.js`, `costs.js`, `ops.js`, `items.js`, `dates.js`, `copy.js`, `alerts.js`, `todo-feed.js`,
-  `check-setup.js` and everything in `js/sync/` except `auto.js`
+- `model.js`, `costs.js`, `fuel.js`, `ops.js`, `items.js`, `dates.js`, `copy.js`, `alerts.js`,
+  `todo-feed.js`, `check-setup.js` and everything in `js/sync/` except `auto.js`
   must not touch the page, the clock or the device. The tests and the robots that come later use them
   as they are.
 - Screens are built with `h()` from `js/ui/h.js`. Never put outside text into `innerHTML`.
@@ -108,8 +114,33 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
   A file the app cannot read is reported and left alone. Other files in the repository are never
   touched. A copy of the car that knows nothing about it (a new device that was only given a name)
   never replaces one that does: only what was typed there is taken (`mergeCar` in `merge.js`). Every change that can travel carries `updated`, and every removal leaves a line in `deleted`.
-- The records in GitHub are four kinds of file: `car.json`, `visits/<id>.json`, `readings.json`,
-  `deleted.json`. Change how one is written and every device re-sends it, so keep `files.js` stable.
+- The records in GitHub are five kinds of file: `car.json`, `visits/<id>.json`, `readings.json`,
+  `deleted.json`, and `fillups.json` once there is a fill-up. Change how one is written and every
+  device re-sends it, so keep `files.js` stable. The fuel file was added without a new layout
+  number: a version from before it leaves the file alone and loses nothing. For the same reason
+  `car.fuel` is not in `CAR_KEYS`, so old and new versions write `car.json` the same way.
+- A fill-up is `{ id, date, miles, gallons, paid, station?, partial?, missed?, updated }`: gallons
+  to a thousandth, `paid` in whole cents. It travels like a visit (the newer `updated` wins, a
+  removal leaves `{ kind: 'fillup', id, at }` in `deleted`). Its mileage counts as a reading typed
+  in the app (`readings` in `model.js`, marked `from: 'fuel'`), so it moves the odometer, the pace
+  and the due dates, and the odometer email is not owed after one. It has no line of its own in
+  `readings.json`, and it goes when the fill-up goes.
+- Miles per gallon is worked out one tank at a time, from one full fill-up to the next: the miles
+  between them over every gallon bought since the first. A fill-up marked `partial` only adds its
+  gallons. One marked `missed` (a fill-up before it was not logged) ends the count before it and
+  starts a new one there. The first fill-up only starts the count. `tanks` in `fuel.js` is the one
+  place that decides; add gallons in thousandths, never as fractions.
+- The car's tank size and rating start from `USUAL` in `fuel.js`. A car's own values live in
+  `car.fuel`, only where they differ, and change only through `setFuelFacts` in `ops.js`.
+- Fuel money is kept apart from maintenance money. The total on Costs is the visits only; the
+  fuel block there says so, and "Cost to run, a mile" is the one line that adds the two.
+- What is typed into the form on the Fuel tab is held in memory (`draft` in `js/ui/fuel.js`) and
+  the tab is not redrawn while a field on it has the cursor, so a sync that lands mid-typing
+  does not move the cursor or lose a number. Keep both if the tab is changed.
+- The chart follows the house rules for a chart: one line in the accent color, a scale that does
+  not start at zero, the rating and the average as dashed lines named at their ends, a readout
+  under it for the point that is pressed or reached with the arrow keys, and the fill-ups list as
+  its table. Over 60 tanks in a range are shown by month, and over 60 months by year.
 - The way the records are filed has a number, `LAYOUT` in `files.js` (1 today). A repository says
   which it is in with `layout.json` (`{ "layout": n }`); no such file means 1, and nothing writes
   one yet. `checkLayout` refuses any number this code does not know, and it runs before anything
@@ -220,8 +251,9 @@ The owner's real records live outside it (`../records/` on his Mac) and are priv
 
 ## Not built yet
 
-Everything in the first plan is built. Asked for next: fuel and miles per gallon (fill-ups as a new
-kind of record, added beside the others). Talked about and left for later: warranties, tread depth,
+Everything in the first plan is built, and so is the Fuel tab. Asked for next: reading a photo of a
+gas receipt into a fill-up. Dropped by the owner: a to-do when miles per gallon falls (he reads
+the chart instead). Talked about and left for later: warranties, tread depth,
 a second person, a second car (the records hold one car; a second would get its own repository or
 its own folder beside today's files, decided when there is one).
 
@@ -248,10 +280,11 @@ its own folder beside today's files, decided when there is one).
   old snapshot. "Start over from the files on this Mac" only shows on a local copy that is not connected.
 - Loading a saved copy, the two-versions screen and the layout safeguard were tested against the
   pretend GitHub and in Chromium only.
-- Saving a file on the owner's iPhone (2026-12-30, the Home Screen app, by download): the app said
-  it was saved and he could not find the file. Saving now goes through the share sheet there, which
-  was only tried in Chromium with a pretend sheet. Whether the real sheet opens for a `.json` file,
-  and whether the file picker then offers it, is for him to report.
+- Saving a file on the owner's iPhone (2026-12-30, the Home Screen app): by download, the app said
+  it was saved and he could not find the file. Through the share sheet it worked the same day: the
+  sheet opened, he saved the copy to Files, and "Load a saved copy" read it back ("Nothing to bring
+  back"). Not yet tried there: bringing a removed visit back from a copy, and the spreadsheet file
+  from Costs.
 - A saved copy holds the records, not the kept pictures of invoices. A visit brought back from a
   copy after it was removed comes back without its pictures, which were removed with it.
 - The two-versions screen shows the date, mileage, shop, jobs and total of each version and says in
@@ -272,3 +305,13 @@ its own folder beside today's files, decided when there is one).
   nobody has touched for 60 days. The check itself commits `alerts.json` each morning, which counts.
 - The app asks for the odometer when it opens, and again when it comes back after 30 minutes out of
   sight, unless there is already a reading for today.
+- The Fuel tab was tested in Chromium against the pretend GitHub with made-up fill-ups only. It has
+  not been seen on an iPhone or against real GitHub.
+- Miles per gallon needs two full fill-ups. Fuel bought before the first fill-up in the app is not
+  known, so the fuel numbers start there and are not part of the car's all-time cost.
+- The rating (24 city, 31 highway, 27 combined) and the 14.8 gallon tank are the figures most
+  often listed for this car. They were not checked against the official source; the owner can
+  change them on the Fuel tab.
+- A fill-up cannot be saved with an odometer at or below the fill-up before it, or at or above the
+  one after it. A wrong one is fixed by opening it from the list.
+- "An average month" is shown once there are six weeks of fill-ups.

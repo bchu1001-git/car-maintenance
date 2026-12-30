@@ -4,13 +4,14 @@ import { h, icon } from './h.js';
 import * as C from '../costs.js';
 import * as D from '../dates.js';
 import { bar, back, n0, visitRow, newestFirst, saveFile, savedText } from './parts.js';
+import { fuelCosts } from './fuel.js';
 
 let allItems = false;
 
 export function costs(ctx) {
   const { state, today } = ctx;
   const t = C.totals(state);
-  if (!t.visits) return h('div', null, h('h1', null, 'Costs'), h('div', { class: 'empty' }, h('b', null, 'Nothing to add up yet'), 'Costs appear here once a visit has one.'));
+  if (!t.visits) return h('div', null, h('h1', null, 'Costs'), h('div', { class: 'empty' }, h('b', null, 'Nothing to add up yet'), 'Costs appear here once a visit has one.'), fuelCosts(ctx, null));
   const top = Math.max(...t.byYear.map((r) => r.total), 1);
   const things = t.byItem.filter((r) => !r.id.startsWith('~'));
   const extras = t.byItem.filter((r) => r.id.startsWith('~'));
@@ -23,6 +24,8 @@ export function costs(ctx) {
     h('p', { class: 'hero' }, C.money(t.total)),
     h('p', { class: 'sub' }, [perMile, t.miles ? `${n0(t.miles)} miles${since ? ' since ' + since : ''}` : ''].filter(Boolean).join(' · ')),
     t.pending ? h('p', { class: 'foot' }, h('span', { class: 'tag soon' }, 'cost to add'), ` ${t.pending === 1 ? 'One visit is' : t.pending + ' visits are'} still waiting for a cost, so the total will grow.`) : null,
+
+    fuelCosts(ctx, t.perMile),
 
     h('h2', { class: 'label' }, 'By year'),
     h('section', { class: 'list' }, t.byYear.slice().reverse().map((r) => h('a', { class: 'row yr', href: '#/costs/' + r.year },

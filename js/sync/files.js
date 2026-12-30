@@ -32,6 +32,7 @@ import { cleanRule } from '../ops.js';
 export const CAR = 'car.json';
 export const READINGS = 'readings.json';
 export const DELETED = 'deleted.json';
+export const FILLUPS = 'fillups.json';
 export const visitPath = (id) => 'visits/' + id + '.json';
 export const visitIdOf = (path) => {
   const m = /^visits\/([a-z0-9]+)\.json$/.exec(path);
@@ -44,6 +45,7 @@ const JOB = ['item', 'only', 'note', 'amount', 'lines'];
 const LINE = ['kind', 'part', 'text', 'qty', 'each', 'amount'];
 const CAR_KEYS = ['name', 'model', 'inService', 'inServiceMiles', 'bought', 'rules', 'updated'];
 const READING = ['id', 'date', 'miles', 'from', 'at'];
+const FILLUP = ['id', 'date', 'miles', 'gallons', 'paid', 'station', 'partial', 'missed', 'updated'];
 
 const isObject = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 
@@ -117,6 +119,12 @@ const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 export function serializeReadings(readings) {
   const all = (readings || []).slice().sort((a, b) => byText(a.date, b.date) || byText(a.id, b.id));
   return text(all.map((r) => ordered(r, READING)));
+}
+
+/** The fill-ups, oldest first. The file is only written once there is one. */
+export function serializeFillups(fillups) {
+  const all = (fillups || []).slice().sort((a, b) => byText(a.date, b.date) || byText(a.id, b.id));
+  return text(all.map((f) => ordered(f, FILLUP)));
 }
 
 export function serializeDeleted(deleted) {
@@ -200,6 +208,18 @@ export function readReadings(source) {
   const all = json(source);
   if (!Array.isArray(all)) return null;
   for (const r of all) if (!isObject(r) || typeof r.id !== 'string' || !isDate(r.date) || !(whole(r.miles) && r.miles >= 0)) return null;
+  return all;
+}
+
+export function readFillups(source) {
+  const all = json(source);
+  if (!Array.isArray(all)) return null;
+  for (const f of all) {
+    if (!isObject(f) || typeof f.id !== 'string' || !isDate(f.date) || !(whole(f.miles) && f.miles >= 0)) return null;
+    if (!(typeof f.gallons === 'number' && f.gallons > 0) || !(whole(f.paid) && f.paid >= 0)) return null;
+    if (f.station != null && typeof f.station !== 'string') return null;
+    if (f.updated != null && typeof f.updated !== 'string') return null;
+  }
   return all;
 }
 

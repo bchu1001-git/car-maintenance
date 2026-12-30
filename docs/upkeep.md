@@ -91,16 +91,16 @@ The records are already in three places: `car-records` on GitHub, and each conne
 A saved copy is a fourth that does not depend on GitHub.
 
 - **Save one:** Settings, **Your records**, **Save a copy of everything**. It is one file named
-  `car-records-` and the date. It holds the visits, the odometer readings, the car's details, your
-  rules and your notes. It does not hold the device key or the pictures of invoices.
+  `car-records-` and the date. It holds the visits, the fill-ups, the odometer readings, the car's
+  details, your rules and your notes. It does not hold the device key or the pictures of invoices.
   On an iPhone a sheet opens to ask where the copy goes: choose **Save to Files**, pick a folder
   you will find again (**On My iPhone** is a good one), and press **Save**. On a computer it goes
   to the browser's downloads.
 - **Load one:** Settings, **Load a saved copy**, then **Choose the file**. On an iPhone, press
   **Browse** and open the folder you saved it in. The app shows what the copy holds that your
   records do not, before anything changes. **Bring back what is missing** adds those and touches
-  nothing else. **Go back to the copy** also puts back the visits that differ. Neither removes a
-  visit.
+  nothing else. **Go back to the copy** also puts back the visits and fill-ups that differ. Neither removes
+  anything.
 - **A load can be gone back on.** How your records were just before the last load is kept on that
   device, under **Before the last load** on the same screen. Open it to see what it would change,
   or save it as a file.

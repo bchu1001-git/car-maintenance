@@ -4,12 +4,13 @@
 import { itemById } from './items.js';
 import { isDate, daysBetween } from './dates.js';
 import { odometer } from './model.js';
+import { USUAL } from './fuel.js';
 
 /** A problem the person can fix, said in a sentence. */
 export class Problem extends Error {}
 
 export function emptyState() {
-  return { v: 1, car: { name: 'My car', rules: {} }, visits: [], readings: [], itemNotes: {}, deleted: [] };
+  return { v: 1, car: { name: 'My car', rules: {} }, visits: [], readings: [], fillups: [], itemNotes: {}, deleted: [] };
 }
 
 const ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
@@ -176,6 +177,79 @@ export function addReading(state, { date, miles, from = 'app' }, now) {
 export function removeReading(state, id, now) {
   if (!(state.readings || []).some((r) => r.id === id)) return state;
   return { ...state, readings: state.readings.filter((r) => r.id !== id), deleted: [...(state.deleted || []), { kind: 'reading', id, at: now }] };
+}
+
+// ---------- fuel ----------
+
+/** A fill-up made tidy, or a Problem that says what is wrong with it. */
+export function cleanFillup(input) {
+  if (!input || !isDate(input.date)) throw new Problem('The fill-up needs a date.');
+  const miles = Number(input.miles);
+  if (input.miles == null || input.miles === '' || !Number.isInteger(miles) || miles < 0 || miles > 2000000) throw new Problem('The odometer is not a whole number of miles.');
+  const gallons = Math.round(Number(input.gallons) * 1000) / 1000;
+  if (input.gallons == null || input.gallons === '' || !(gallons > 0) || gallons > 200) throw new Problem('The gallons are not a number.');
+  const paid = cents(input.paid, 'The total paid');
+  if (paid == null) throw new Problem('The fill-up needs the total paid.');
+  const out = { id: input.id, date: input.date, miles, gallons, paid };
+  const station = clean(input.station, 60);
+  if (station) out.station = station;
+  if (input.partial) out.partial = true;
+  if (input.missed) out.missed = true;
+  return out;
+}
+
+/** Saves a fill-up: a new one, or in place of the one with the same id. */
+export function saveFillup(state, input, now) {
+  const fillup = { ...cleanFillup({ ...input, id: input.id || newId('f') }), ...stamp(now) };
+  return { ...state, fillups: [...(state.fillups || []).filter((f) => f.id !== fillup.id), fillup] };
+}
+
+/** Removes a fill-up, and remembers that it was removed. */
+export function removeFillup(state, id, now) {
+  if (!(state.fillups || []).some((f) => f.id === id)) return state;
+  return { ...state, fillups: state.fillups.filter((f) => f.id !== id), deleted: [...(state.deleted || []), { kind: 'fillup', id, at: now }] };
+}
+
+/**
+ * Puts a fill-up from a saved copy back, the way restoreVisit does for a visit: one that was removed
+ * here comes back stamped now, so that it wins over its own removal on every device; one that was
+ * never here keeps its stamp; one that is here in another form is only replaced when `force` says so.
+ */
+export function restoreFillup(state, fillup, now, { force = false } = {}) {
+  const all = state.fillups || [];
+  const here = all.some((f) => f.id === fillup.id);
+  if (here && !force) return state;
+  const removed = (state.deleted || []).some((d) => d.kind === 'fillup' && d.id === fillup.id);
+  const back = here || removed || !fillup.updated ? { ...fillup, updated: now } : fillup;
+  return {
+    ...state,
+    fillups: [...all.filter((f) => f.id !== fillup.id), back],
+    deleted: (state.deleted || []).filter((d) => !(d.kind === 'fillup' && d.id === fillup.id)),
+  };
+}
+
+/**
+ * Sets the car's tank size (gallons) and its rated miles per gallon. `combined` is the one the
+ * chart draws; `city` and `highway` may be left empty. Kept in the car's record only where they
+ * differ from the usual ones, like its rules.
+ */
+export function setFuelFacts(state, input, now) {
+  const number = (value, what, max, needed) => {
+    if (value == null || value === '') { if (needed) throw new Problem(`${what} is needed.`); return null; }
+    const n = Math.round(Number(value) * 10) / 10;
+    if (!(n > 0) || n > max) throw new Problem(`${what} is not a number.`);
+    return n;
+  };
+  const next = {
+    tank: number(input.tank, 'The tank size', 100, true),
+    combined: number(input.combined, 'The combined rating', 200, true),
+    city: number(input.city, 'The city rating', 200, false),
+    highway: number(input.highway, 'The highway rating', 200, false),
+  };
+  const own = {};
+  for (const key of Object.keys(USUAL)) if (next[key] !== USUAL[key]) own[key] = next[key];
+  const { fuel, ...car } = state.car;
+  return { ...state, car: { ...car, ...(Object.keys(own).length ? { fuel: own } : {}), ...stamp(now) } };
 }
 
 /** Marks one item done without an invoice, as a visit of its own. */

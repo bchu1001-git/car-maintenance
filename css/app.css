@@ -185,6 +185,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--acc); outli
 .money { position: relative; display: block; }
 .money::before { content: "$"; position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--ink3); }
 .money input { padding-left: 24px; }
+/* The box around an amount is not a label: it must not take the label's small bold type. */
+.field > .money { margin: 0; font-size: inherit; font-weight: inherit; color: inherit; }
 .check { display: flex; align-items: center; gap: 10px; margin-top: 16px; font-size: 15px; }
 .check input { width: 20px; height: 20px; accent-color: var(--acc); }
 .problem { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--due-soft); color: var(--due); font-weight: 600; font-size: 15px; }
@@ -300,3 +302,39 @@ dialog.sheet.viewer { width: min(100%, 920px); }
 .viewer-pic img.zoomed { width: 240%; max-width: none; cursor: zoom-out; }
 .remarks { margin: 6px 0 0; padding-left: 20px; font-size: 15px; }
 .remarks li + li { margin-top: 6px; }
+
+/* ---------- fuel ---------- */
+.top-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.car.mpg { padding: 7px 12px; color: var(--acc); background: var(--acc-soft); font-variant-numeric: tabular-nums; }
+.od-unit { white-space: nowrap; }
+.foot.hint { margin: 6px 2px 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.chip { padding: 7px 13px; border: 0; border-radius: 99px; background: var(--bg2); color: var(--ink2); font-size: 14px; font-weight: 600; }
+.panel .chip { background: var(--bg); }
+.btn.under { display: flex; width: 100%; margin-top: 14px; padding: 6px; }
+.foot .btn.quiet { display: inline; padding: 0 2px; font-size: inherit; }
+.amt.strong { color: var(--ink); font-weight: 650; font-size: 15px; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+@media (min-width: 620px) { .stats { grid-template-columns: repeat(4, 1fr); } }
+.stat { padding: 13px 14px 14px; border-radius: 18px; background: var(--bg2); min-width: 0; }
+.stat small { display: block; color: var(--ink2); font-size: 13px; font-weight: 600; }
+.stat b { display: block; margin: 3px 0 2px; font-size: 28px; line-height: 1.1; font-weight: 760; letter-spacing: -.02em; }
+.stat b span { font-size: 15px; font-weight: 600; color: var(--ink2); letter-spacing: 0; }
+.stat b + small { font-weight: 500; }
+.seg.chart-range { margin-top: 0; }
+.chart { height: 200px; margin-top: 12px; }
+.chart svg { display: block; touch-action: pan-y; border-radius: 10px; -webkit-tap-highlight-color: transparent; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .tick { fill: var(--ink3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.chart .ref { stroke: var(--ink2); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.chart .ref-name { fill: var(--ink2); font-size: 12px; font-weight: 600; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+.chart .line { fill: none; stroke: var(--acc); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chart .dot { fill: var(--acc); stroke: var(--bg); stroke-width: 2; }
+.chart .cross { stroke: var(--ink3); stroke-width: 1; }
+.chart .hit { fill: transparent; }
+.chart-read { margin: 6px 4px 0; color: var(--ink2); font-size: 14px; font-variant-numeric: tabular-nums; }
+.chart-read b { color: var(--ink); font-weight: 700; }
+.hist td.name { white-space: normal; font-weight: 600; }
+.chart svg:focus { outline: none; }
+.chart svg:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.facts .sum span:last-child { white-space: nowrap; text-align: right; }

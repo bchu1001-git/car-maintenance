@@ -34,6 +34,7 @@ function mergeCar(mine, theirs) {
   const [newer, older] = time(mine.car.updated) > time(theirs.car.updated) ? [mine, theirs] : [theirs, mine];
   if (hasFacts(newer.car) || !hasFacts(older.car)) return whole(newer);
   const car = { ...older.car, name: newer.car.name || older.car.name, rules: { ...(older.car.rules || {}), ...(newer.car.rules || {}) } };
+  if (newer.car.fuel) car.fuel = newer.car.fuel;
   if (newer.car.updated) car.updated = newer.car.updated;
   return { car, itemNotes: { ...(older.itemNotes || {}), ...(newer.itemNotes || {}) } };
 }
@@ -44,7 +45,7 @@ const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 /**
  * Merges this device's records (`mine`) with another copy (`theirs`, usually GitHub's).
  *
- * Each side is { car, itemNotes, visits, readings, deleted }. `theirs.car` is null when the other
+ * Each side is { car, itemNotes, visits, readings, fillups, deleted }. `theirs.car` is null when the other
  * side has no car yet. `visits` may be a list or a Map by id.
  *
  * `base` is { path: hash } as of the last sync, and `hashes` gives the current hash of each file on
@@ -116,9 +117,25 @@ export function mergeRecords(mine, theirs, { base = {}, hashes = { mine: new Map
   }
   const readings = [...daily.values()].sort((a, b) => byText(a.date, b.date) || byText(a.id, b.id));
 
+  // Fill-ups can be changed and removed. The newer version of each wins, and one that was removed
+  // stays removed unless it was changed after that.
+  const fills = new Map();
+  for (const f of [...(mine.fillups || []), ...(theirs.fillups || [])]) {
+    const had = fills.get(f.id);
+    if (!had || time(f.updated) > time(had.updated)) fills.set(f.id, f);
+  }
+  const fillups = [];
+  for (const f of fills.values()) {
+    const removed = gone.get('fillup:' + f.id);
+    if (removed && time(removed.at) >= time(f.updated)) continue;
+    gone.delete('fillup:' + f.id);
+    fillups.push(f);
+  }
+  fillups.sort((a, b) => byText(a.date, b.date) || byText(a.id, b.id));
+
   // The car and the notes kept with items travel together.
   const { car, itemNotes } = mergeCar(mine, theirs);
 
   const deleted = [...gone.values()].sort((a, b) => byText(a.kind, b.kind) || byText(a.id, b.id));
-  return { state: { v: 1, car, itemNotes, visits, readings, deleted }, clashes };
+  return { state: { v: 1, car, itemNotes, visits, readings, fillups, deleted }, clashes };
 }

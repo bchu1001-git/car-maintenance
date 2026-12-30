@@ -29,7 +29,7 @@ export function typedMiles(text) {
   return /^\d{1,7}$/.test(s) ? Number(s) : null;
 }
 
-const oddReading = (c, miles, today) => (c.ask === 'lower'
+export const oddReading = (c, miles, today) => (c.ask === 'lower'
   ? `That is lower than your last reading (${n0(c.last.miles)} on ${D.near(c.last.date, today)}).`
   : `That is ${n0(miles - c.last.miles)} miles more than your last reading on ${D.near(c.last.date, today)}.`);
 
@@ -62,7 +62,9 @@ export function odometerSheet(ctx, { asked = false } = {}) {
         ? h('p', { class: 'sub' }, `Last reading: ${n0(odo.last.miles)} on ${D.near(odo.last.date, today)}.`, odo.miles > odo.last.miles ? ` The app's guess for today is about ${n0(odo.miles)}.` : '')
         : h('p', { class: 'sub' }, 'The app counts miles from here.'),
       input, problem,
-      h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, asked ? 'Skip' : 'Cancel'), save)));
+      h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, asked ? 'Skip' : 'Cancel'), save),
+      // At the pump the same number goes on the fill-up, which sets the odometer too.
+      h('button', { class: 'btn quiet under', type: 'button', onclick: () => { const miles = typedMiles(input.value); dlg.close(); ctx.fillUp(miles); } }, 'Filling up? Add it under Fuel')));
   show(dlg);
   input.focus();
   return dlg;

@@ -3,9 +3,9 @@
 
 import { gitBlobSha } from './hash.js';
 import {
-  CAR, READINGS, DELETED, visitPath, visitIdOf,
-  serializeVisit, serializeCar, serializeReadings, serializeDeleted,
-  readVisit, readCar, readReadings, readDeleted,
+  CAR, READINGS, DELETED, FILLUPS, visitPath, visitIdOf,
+  serializeVisit, serializeCar, serializeReadings, serializeDeleted, serializeFillups,
+  readVisit, readCar, readReadings, readDeleted, readFillups,
   requestPath, requestIdOf, sentPicture, pictureOwner, serializeRequest, readRequest,
   LAYOUT_FILE, checkLayout, clashPath, clashIdOf,
 } from './files.js';
@@ -30,7 +30,7 @@ function describe(device, changed, removed, other) {
 }
 
 /**
- * local:  the records as this device has them now ({ car, itemNotes, visits, readings, deleted })
+ * local:  the records as this device has them now ({ car, itemNotes, visits, readings, fillups, deleted })
  * base:   what the last successful sync returned as `base`, or {}
  * outbox: invoices waiting to go to the reader, each { id, at, day, shop, pictures: [base64 of a cut picture] },
  *         where `day` is the date on the device when it was sent
@@ -75,11 +75,12 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
     if (!isBlankCar(local.car)) myFiles.set(CAR, await gitBlobSha(serializeCar(local.car, local.itemNotes)));
     myFiles.set(READINGS, await gitBlobSha(serializeReadings(local.readings)));
     myFiles.set(DELETED, await gitBlobSha(serializeDeleted(local.deleted)));
+    myFiles.set(FILLUPS, await gitBlobSha(serializeFillups(local.fillups)));
 
     // GitHub's records. A file with the same hash as ours is not downloaded.
     const unreadable = [];
     const badVisits = new Set();
-    const theirs = { car: null, itemNotes: {}, visits: new Map(), readings: [], deleted: [] };
+    const theirs = { car: null, itemNotes: {}, visits: new Map(), readings: [], fillups: [], deleted: [] };
     for (const [path, sha] of theirFiles) {
       const id = visitIdOf(path);
       if (!id) continue;
@@ -99,6 +100,7 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
     if (car) { theirs.car = car.car; theirs.itemNotes = car.itemNotes; }
     theirs.readings = (await fetched(READINGS, readReadings, local.readings || [])) || [];
     theirs.deleted = (await fetched(DELETED, readDeleted, local.deleted || [])) || [];
+    theirs.fillups = (await fetched(FILLUPS, readFillups, local.fillups || [])) || [];
     const left = new Set(unreadable);
 
     // What this device remembers of the last sync is only used to notice a visit removed by hand on
@@ -115,6 +117,7 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
     if (left.has(CAR)) { state.car = local.car; state.itemNotes = local.itemNotes || {}; }
     if (left.has(READINGS)) state.readings = local.readings || [];
     if (left.has(DELETED)) state.deleted = local.deleted || [];
+    if (left.has(FILLUPS)) state.fillups = local.fillups || [];
 
     // What GitHub lacks.
     const entries = [];
@@ -144,6 +147,8 @@ export async function syncRecords({ client, local, base = {}, device = '', branc
     const rest = [
       [CAR, isBlankCar(state.car) ? null : serializeCar(state.car, state.itemNotes), 'car updated'],
       [READINGS, serializeReadings(state.readings), 'odometer updated'],
+      // The fuel file is only made once there is a fill-up, and is kept (empty) once it exists.
+      [FILLUPS, state.fillups.length || theirFiles.has(FILLUPS) ? serializeFillups(state.fillups) : null, 'fuel updated'],
       [DELETED, serializeDeleted(state.deleted), ''],
     ];
     for (const [path, content, say] of rest) {

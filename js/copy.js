@@ -4,10 +4,10 @@
 // A copy holds the records and nothing else: never the device's key, never a picture of an
 // invoice, and not the readings of invoices that nobody has checked yet.
 
-import { readVisit, readCar, serializeVisit, serializeCar } from './sync/files.js';
+import { readVisit, readCar, readFillups, serializeVisit, serializeCar } from './sync/files.js';
 import { isBlankCar } from './sync/merge.js';
 import { isDate } from './dates.js';
-import { restoreVisit, restoreReading } from './ops.js';
+import { restoreVisit, restoreReading, restoreFillup } from './ops.js';
 import { visitTotal } from './costs.js';
 
 /** The shape of a saved copy. A copy with a higher number comes from a newer version of the app. */
@@ -22,7 +22,7 @@ const kept = (visits) => (visits || []).filter((v) => !v.review);
 export function copyText(state, now) {
   return JSON.stringify({
     app: 'Car', copy: COPY, saved: now, v: state.v || 1,
-    car: state.car, itemNotes: state.itemNotes || {}, visits: kept(state.visits), readings: state.readings || [], deleted: state.deleted || [],
+    car: state.car, itemNotes: state.itemNotes || {}, visits: kept(state.visits), readings: state.readings || [], fillups: state.fillups || [], deleted: state.deleted || [],
   }, null, 2) + '\n';
 }
 
@@ -31,8 +31,9 @@ const NEWER = 'That copy was saved by a newer version of the app. Update the app
 
 /**
  * Reads the text of a saved copy. Returns { ok: true, copy: { saved, car, itemNotes, visits,
- * readings }, skipped } or { ok: false, why }. `skipped` counts the visits and readings in the file
- * that could not be read; they are left out. `car` is null when the car in the file cannot be read.
+ * readings, fillups }, skipped } or { ok: false, why }. `skipped` counts the visits, readings and
+ * fill-ups in the file that could not be read; they are left out. A copy saved before the app kept
+ * fill-ups simply has none. `car` is null when the car in the file cannot be read.
  * Copies saved before copies had a number are read too.
  */
 export function readCopy(text) {
@@ -58,16 +59,23 @@ export function readCopy(text) {
       && (r.from == null || typeof r.from === 'string') && (r.at == null || typeof r.at === 'string');
     if (good) { readings.push(r); ids.add(r.id); } else skipped += 1;
   }
+  const fillups = [];
+  const fills = new Set();
+  for (const f of Array.isArray(data.fillups) ? data.fillups : []) {
+    const good = isObject(f) && typeof f.id === 'string' && /^[a-z0-9]+$/.test(f.id) && !fills.has(f.id) && readFillups(JSON.stringify([f]));
+    if (good) { fillups.push(f); fills.add(f.id); } else skipped += 1;
+  }
   const car = readCar(JSON.stringify({ car: data.car, itemNotes: data.itemNotes == null ? {} : data.itemNotes }));
   return {
     ok: true, skipped,
-    copy: { saved: typeof data.saved === 'string' ? data.saved : null, car: car ? car.car : null, itemNotes: car ? car.itemNotes : {}, visits, readings },
+    copy: { saved: typeof data.saved === 'string' ? data.saved : null, car: car ? car.car : null, itemNotes: car ? car.itemNotes : {}, visits, readings, fillups },
   };
 }
 
 const withoutStamp = (v) => serializeVisit({ ...v, updated: undefined });
 const sameVisit = (a, b) => withoutStamp(a) === withoutStamp(b);
 const carText = (car, notes) => serializeCar({ ...car, updated: undefined }, notes);
+const sameFillup = (a, b) => JSON.stringify({ ...a, updated: undefined }, Object.keys({ ...a, ...b }).sort()) === JSON.stringify({ ...b, updated: undefined }, Object.keys({ ...a, ...b }).sort());
 
 /** In a few words, what differs between two versions of one visit. */
 export function differences(a, b) {
@@ -90,6 +98,7 @@ export function differences(a, b) {
  *   visits.same       how many are the same in both
  *   visits.extra      in the records, not in the copy (loading a copy never removes these)
  *   readings.missing, readings.different   odometer readings, a day and source at a time
+ *   fillups.missing, fillups.different     fill-ups, by id
  *   car               true when the car's details, its rules or the notes kept with items differ
  */
 export function compareCopy(state, copy) {
@@ -108,23 +117,32 @@ export function compareCopy(state, copy) {
     if (!had) readings.missing.push(r);
     else if (had.miles !== r.miles) readings.different.push(r);
   }
+  const fillups = { missing: [], different: [] };
+  const fillNow = new Map((state.fillups || []).map((f) => [f.id, f]));
+  for (const f of copy.fillups || []) {
+    const now = fillNow.get(f.id);
+    if (!now) fillups.missing.push(f);
+    else if (!sameFillup(now, f)) fillups.different.push(f);
+  }
   const car = !!copy.car && carText(copy.car, copy.itemNotes) !== carText(state.car, state.itemNotes);
-  return { visits, readings, car };
+  return { visits, readings, fillups, car };
 }
 
 /**
  * Loads a copy into the records. Without `all`, only what is missing comes back and nothing that
- * is here is touched. With `all`, the visits and readings that differ, the car's details, its rules
- * and the item notes also go back to how the copy has them. Nothing is ever removed.
+ * is here is touched. With `all`, the visits, readings and fill-ups that differ, the car's details,
+ * its rules and the item notes also go back to how the copy has them. Nothing is ever removed.
  */
 export function loadCopy(state, copy, { all = false, now }) {
   const found = compareCopy(state, copy);
   let next = state;
   for (const v of found.visits.missing) next = restoreVisit(next, v, now);
   for (const r of found.readings.missing) next = restoreReading(next, r, now);
+  for (const f of found.fillups.missing) next = restoreFillup(next, f, now);
   if (all) {
     for (const { then } of found.visits.different) next = restoreVisit(next, then, now, { force: true });
     for (const r of found.readings.different) next = restoreReading(next, r, now, { force: true });
+    for (const f of found.fillups.different) next = restoreFillup(next, f, now, { force: true });
   }
   if (copy.car && found.car) {
     // A device that knows nothing about the car takes the copy's as it is, stamp and all, so that

@@ -61,11 +61,13 @@ export function loadACopy(ctx) {
   const different = found.visits.different;
   const readings = found.readings.missing.length;
   const readingsOff = found.readings.different.length;
-  const some = missing.length + readings;
+  const fills = found.fillups.missing.length;
+  const fillsOff = found.fillups.different.length;
+  const some = missing.length + readings + fills;
   // A device with nothing on it simply takes the copy: there is nothing here to go back from.
-  const had = (ctx.all.visits || []).length || (ctx.all.readings || []).length;
+  const had = (ctx.all.visits || []).length || (ctx.all.readings || []).length || (ctx.all.fillups || []).length;
   const blank = !had && isBlankCar(ctx.all.car);
-  const more = blank ? 0 : different.length + readingsOff + (found.car ? 1 : 0);
+  const more = blank ? 0 : different.length + readingsOff + fillsOff + (found.car ? 1 : 0);
 
   const leave = () => { chosen = null; ctx.go('#/settings'); };
   const load = async (all) => {
@@ -75,6 +77,7 @@ export function loadACopy(ctx) {
         missing.length ? count(missing.length, 'missing visit comes', 'missing visits come') + ' back' : '',
         found.car ? 'the car’s details, your rules and the notes kept with items go back to the copy’s' : '',
         readings + readingsOff ? count(readings + readingsOff, 'odometer reading is', 'odometer readings are') + ' put back' : '',
+        fills + fillsOff ? count(fills + fillsOff, 'fill-up is', 'fill-ups are') + ' put back' : '',
       ].filter(Boolean);
       const text = what.join('; ');
       const yes = await confirmSheet({
@@ -96,7 +99,7 @@ export function loadACopy(ctx) {
   const saved = copy.saved && D.isDate(copy.saved.slice(0, 10)) ? `Saved ${D.mdy(D.today(new Date(copy.saved)))}. ` : '';
   const summary = h('div', { class: 'panel' },
     h('div', { class: 'kicker' }, chosen.name),
-    h('p', { class: 'note' }, saved, `It holds ${count(copy.visits.length, 'visit', 'visits')} and ${count(copy.readings.length, 'odometer reading', 'odometer readings')}.`),
+    h('p', { class: 'note' }, saved, `It holds ${listOf([count(copy.visits.length, 'visit', 'visits'), count(copy.readings.length, 'odometer reading', 'odometer readings'), copy.fillups.length ? count(copy.fillups.length, 'fill-up', 'fill-ups') : ''].filter(Boolean))}.`),
     skipped ? h('p', { class: 'note' }, count(skipped, 'entry in the file could not be read and is left out.', 'entries in the file could not be read and are left out.')) : null,
     copy.car ? null : h('p', { class: 'note' }, 'The car’s details in the file could not be read, so they are left out.'),
     h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => { chosen = null; ctx.redraw(); } }, 'Choose another file')));
@@ -114,9 +117,11 @@ export function loadACopy(ctx) {
   const other = blank ? '' : [
     readings ? count(readings, 'odometer reading is', 'odometer readings are') + ' missing here' : '',
     readingsOff ? count(readingsOff, 'odometer reading differs', 'odometer readings differ') : '',
+    fills ? count(fills, 'fill-up is', 'fill-ups are') + ' missing here' : '',
+    fillsOff ? count(fillsOff, 'fill-up differs', 'fill-ups differ') : '',
     found.car ? 'the car’s details, your rules or the notes kept with items differ' : '',
   ].filter(Boolean).join('; ');
-  const coming = [missing.length ? count(missing.length, 'visit', 'visits') : '', readings ? count(readings, 'odometer reading', 'odometer readings') : ''].filter(Boolean).join(' and ');
+  const coming = listOf([missing.length ? count(missing.length, 'visit', 'visits') : '', readings ? count(readings, 'odometer reading', 'odometer readings') : '', fills ? count(fills, 'fill-up', 'fill-ups') : ''].filter(Boolean));
 
   return h('div', null, head, summary,
     missing.length ? [

@@ -40,6 +40,7 @@ const ICONS = {
   back: ['M15 5l-7 7 7 7'],
   next: ['M9 5l7 7-7 7'],
   check: ['M5 12.5l4.5 4.5L19 7.5'],
+  fuel: ['M4.5 20V6a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v14', 'M3 20h12', 'M7.5 8h3v3h-3z', 'M13.5 11h1.5a1.5 1.5 0 0 1 1.5 1.5V16a1.75 1.75 0 0 0 3.5 0V9.5L17.5 7'],
 };
 
 /** A small line drawing that takes the color of the text around it. */
