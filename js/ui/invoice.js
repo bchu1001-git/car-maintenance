@@ -19,6 +19,9 @@ import { back, n0, jobNames } from './parts.js';
 import { show, confirmSheet } from './sheets.js';
 import { edit } from './edit.js';
 
+// What pressing Check again on the reader's setup screen found, kept for the one redraw that follows.
+let justLooked = null;
+
 const pct = (share) => (share * 100).toFixed(3) + '%';
 const clamp = (n) => Math.min(1, Math.max(0, n));
 const pagesText = (n) => (n === 1 ? '1 page' : n + ' pages');
@@ -646,10 +649,19 @@ export function readerSetup(ctx) {
   const copy = (text, label) => button(label, async () => {
     try { await navigator.clipboard.writeText(text); ctx.toast('Copied.'); } catch { ctx.toast('It could not be copied. Select the text and copy it by hand.'); }
   });
-  const checking = h('p', { class: 'note', role: 'status' }, readerReady() ? 'The reader is set up.' : 'Not set up yet: the file from step 3 is not in your private repository.');
+  // The answer is given here, beside the button, because the panel at the top is a long way up.
+  const looked = justLooked;
+  justLooked = null;
+  const answer = looked && !looked.ok
+    ? ['Could not check', (looked.message || 'GitHub could not be reached.') + ' Nothing has changed.']
+    : readerReady()
+      ? ['Ready', 'The reader’s file is in your private repository. Use the + button and choose Read an invoice.']
+      : ['Not set up yet', (looked ? 'Looked just now: there' : 'There') + ' is no file named ' + READER_FILE + ' in your private repository. If you have added it, check its name and its folder against step 3.'];
+  const checking = h('div', { role: 'status' }, h('div', { class: 'kicker' }, answer[0]), h('p', { class: 'note' }, answer[1]));
   const again = button('Check again', async () => {
-    checking.textContent = 'Checking…';
-    await syncNow();
+    checking.replaceChildren(h('p', { class: 'note' }, 'Checking…'));
+    const ok = await syncNow();
+    justLooked = { ok, message: ok ? '' : status.message };
     ctx.redraw();
   }, 'btn main');
 

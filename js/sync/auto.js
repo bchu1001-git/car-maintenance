@@ -58,10 +58,21 @@ let unsent = false;
 let timer = null;
 
 /** Syncs now. Resolves true when it worked. If a sync is already running, another follows it. */
-export async function syncNow() {
+let current = null;       // the sync that is running, for whoever wants to wait for its answer
+
+/**
+ * One round trip with GitHub. Resolves true when it worked. Asked for while one is already running,
+ * it waits for that one and for one more after it, so the answer is never older than the asking.
+ */
+export function syncNow() {
+  if (!store.syncConfig()) return Promise.resolve(false);
+  if (running) { again = true; return current; }
+  current = runSync();
+  return current;
+}
+
+async function runSync() {
   const config = store.syncConfig();
-  if (!config) return false;
-  if (running) { again = true; return false; }
   running = true;
   clearTimeout(timer);
   unsent = false;

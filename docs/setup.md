@@ -420,8 +420,10 @@ The file holds no key. `${{ github.repository_owner }}` is filled in by GitHub w
 
 ### 9e. Try it
 
-1. In the app, open **Settings**, then **To-dos and the email**, and press **Check again**. It
-   should say **Set up**.
+1. In the app, open **Settings**, then **To-dos and the email**, and press **Check again** at the
+   bottom. Just above the button it should say **Set up**. The check has not run at this point, and
+   on GitHub it shows as never run: nothing starts it until the morning, or until you run it
+   yourself in the next step.
 2. On GitHub, open `car-records`, press **Actions**, then **Car check** in the list on the left,
    then **Run workflow**. Under **What to run** choose **A test to-do** and press the green **Run
    workflow**.

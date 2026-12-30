@@ -15,7 +15,7 @@ import { odometerSheet, doneSheet, anyOpen } from './ui/sheets.js';
 import { ruleSheet } from './ui/rule.js';
 import { add, invoice, check, readerSetup } from './ui/invoice.js';
 import { checkSetup } from './ui/alerts.js';
-import { startAutoSync, onStatus, status, settled, invoicesNow, readerReady } from './sync/auto.js';
+import { startAutoSync, onStatus, status, settled, invoicesNow, readerReady, checkReady, checkNotes } from './sync/auto.js';
 
 // On this Mac the app is served by scripts/dev-server.mjs, which can hand it the records kept in a folder.
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -187,14 +187,21 @@ async function start() {
   // Home says so when a sync has failed, and stops saying so when one works. The screens that show
   // invoices on their way are redrawn when one of them moves on.
   const invoices = () => JSON.stringify([invoicesNow().map((i) => [i.id, i.state]), readerReady()]);
+  // The screen about the daily check is redrawn when a sync learns something new about it, unless
+  // something is being typed there.
+  const check = () => JSON.stringify([checkReady(), checkNotes()]);
+  const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
   let failing = false;
   let sent = invoices();
+  let checked = check();
   onStatus(() => {
     const now = status.failed;
     const moved = invoices();
-    if ((now !== failing && route().path === '/') || (moved !== sent && !route().form)) { if (!anyOpen()) draw(); }
+    const learned = check();
+    if ((now !== failing && route().path === '/') || (moved !== sent && !route().form) || (learned !== checked && route().path === '/alerts' && !typing())) { if (!anyOpen()) draw(); }
     failing = now;
     sent = moved;
+    checked = learned;
   });
   startAutoSync();
   keepOffline();
